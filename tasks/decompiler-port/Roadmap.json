@@ -52,8 +52,9 @@
       "id": "R2",
       "title": "Review checkpoint 2 (P6): independent review + one fix pass; max 2 rounds",
       "owner": "sonnet-medium reviewer + fixer",
-      "status": "pending",
-      "round": 0
+      "status": "done",
+      "round": 1,
+      "notes": "Fix pass done: deploy -Clean/drive-root guards (ac2898f); release.ps1 gate order, ls-remote checks, version floor, failure recovery, gh retry, pinned action, main-ancestor check, archive README (683e36c)."
     },
     {
       "id": "P7",
