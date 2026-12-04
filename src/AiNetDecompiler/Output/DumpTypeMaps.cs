@@ -6,46 +6,51 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace AiNetDecompiler.Output;
 
-internal sealed record DumpClassEntry(string Namespace, string Symbol, string SourcePath);
+internal sealed record DumpTypeEntry(string Namespace, string Symbol, string SourcePath);
 
-internal static class DumpClassMaps
+internal static class DumpTypeMaps
 {
-    internal static IReadOnlyList<DumpClassEntry> Read(string stage, string childRelativePath,
+    internal static IReadOnlyList<DumpTypeEntry> Read(string stage, string childRelativePath,
         IEnumerable<string> sourcePaths, CancellationToken cancellationToken)
     {
-        var entries = new HashSet<DumpClassEntry>();
+        var entries = new HashSet<DumpTypeEntry>();
         foreach (var relativePath in sourcePaths)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var source = Path.GetFullPath(Path.Combine(stage, relativePath));
             if (Path.IsPathRooted(relativePath) || !PathSafety.IsWithin(source, stage))
-                throw new InvalidDataException("Class map source escaped staging.");
+                throw new InvalidDataException("Type map source escaped staging.");
             PathSafety.RejectReparseAncestors(source);
             var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(source),
                 new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: cancellationToken);
             var path = Path.Combine(childRelativePath, relativePath).Replace('\\', '/');
-            foreach (var declaration in tree.GetRoot(cancellationToken).DescendantNodes().OfType<TypeDeclarationSyntax>())
+            foreach (var declaration in tree.GetRoot(cancellationToken).DescendantNodes()
+                .Where(node => node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (declaration is not ClassDeclarationSyntax
-                    && (declaration is not RecordDeclarationSyntax record
-                        || record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword))) continue;
                 var ancestors = declaration.Ancestors().Reverse().ToArray();
                 var ns = string.Join('.', ancestors.OfType<BaseNamespaceDeclarationSyntax>()
                     .Select(node => string.Join('.', node.Name.DescendantTokens()
                         .Where(token => token.IsKind(SyntaxKind.IdentifierToken)).Select(token => token.ValueText))));
-                var types = ancestors.OfType<TypeDeclarationSyntax>().Append(declaration).ToArray();
+                var types = ancestors.OfType<TypeDeclarationSyntax>().Append<SyntaxNode>(declaration).Select(Describe).ToArray();
                 if (types.Any(type => type.Identifier.IsMissing)) continue;
                 var name = string.Join('+', types.Select(type => type.Identifier.ValueText
-                    + (type.TypeParameterList is { Parameters.Count: > 0 } parameters
-                        ? "`" + parameters.Parameters.Count : "")));
+                    + (type.Arity > 0 ? "`" + type.Arity : "")));
                 entries.Add(new(ns, string.IsNullOrEmpty(ns) ? name : ns + "." + name, path));
             }
         }
         return entries.ToArray();
     }
 
-    internal static void Write(DumpOwnership owner, string root, IEnumerable<DumpClassEntry> entries)
+    private static (SyntaxToken Identifier, int Arity) Describe(SyntaxNode declaration) => declaration switch
+    {
+        TypeDeclarationSyntax type => (type.Identifier, type.TypeParameterList?.Parameters.Count ?? 0),
+        DelegateDeclarationSyntax @delegate => (@delegate.Identifier, @delegate.TypeParameterList?.Parameters.Count ?? 0),
+        EnumDeclarationSyntax @enum => (@enum.Identifier, 0),
+        _ => throw new ArgumentException("Not a type declaration.", nameof(declaration)),
+    };
+
+    internal static void Write(DumpOwnership owner, string root, IEnumerable<DumpTypeEntry> entries)
     {
         var ordered = entries.Distinct().OrderBy(entry => entry.Namespace, StringComparer.Ordinal)
             .ThenBy(entry => entry.Symbol, StringComparer.Ordinal).ThenBy(entry => entry.SourcePath, StringComparer.Ordinal).ToArray();
@@ -61,7 +66,7 @@ internal static class DumpClassMaps
             }
         });
         owner.ValidateRoot();
-        WriteMap(Path.Combine(root, "symbol-map.md"), "Class symbol map", writer =>
+        WriteMap(Path.Combine(root, "symbol-map.md"), "Type symbol map", writer =>
         {
             foreach (var entry in ordered.OrderBy(entry => entry.Symbol, StringComparer.Ordinal)
                 .ThenBy(entry => entry.SourcePath, StringComparer.Ordinal)) WriteEntry(writer, entry);
@@ -75,11 +80,11 @@ internal static class DumpClassMaps
         using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\n" };
         writer.WriteLine("# " + title);
         writer.WriteLine();
-        writer.WriteLine("Class and record-class declarations from published C# files. Paths are relative to this dump root and use `/`. Nested types use `+`; generic types use a backtick followed by their own parameter count. Multiple paths preserve partial declarations and assembly variants. `<global>` is the global namespace. These syntax indexes include recognizable declarations in partial source; consult `assemblies.json`, `last-run.log`, and the child manifest for completeness.");
+        writer.WriteLine("Type declarations (class, record, record struct, struct, interface, enum, delegate) from published C# files. Paths are relative to this dump root and use `/`. Nested types use `+`; generic types use a backtick followed by their own parameter count. Multiple paths preserve partial declarations and assembly variants. `<global>` is the global namespace. These syntax indexes include recognizable declarations in partial source; consult `assemblies.json`, `last-run.log`, and the child manifest for completeness.");
         writer.WriteLine();
         writeEntries(writer);
     }
 
-    private static void WriteEntry(TextWriter writer, DumpClassEntry entry) =>
+    private static void WriteEntry(TextWriter writer, DumpTypeEntry entry) =>
         writer.WriteLine($"- ``{entry.Symbol}`` -> ``{entry.SourcePath}``");
 }

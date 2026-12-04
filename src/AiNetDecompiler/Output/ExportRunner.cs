@@ -123,8 +123,8 @@ internal static class ExportRunner
             ChildArtifactWriter.WriteSolution(stage, result.ProjectRelativePath);
             var state = IsPartial(item, result) ? AssemblyState.Partial : AssemblyState.Complete;
             ChildArtifactWriter.WriteManifest(item, stage, result, run.RunId, state, run.ChildPaths);
-            var classes = DumpClassMaps.Read(stage, item.ChildRelativePath, result.SourceRelativePaths, token);
-            return new(item, stage, state, null, classes);
+            var types = DumpTypeMaps.Read(stage, item.ChildRelativePath, result.SourceRelativePaths, token);
+            return new(item, stage, state, null, types);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -188,7 +188,7 @@ internal static class ExportRunner
             + (outcome.RunFailure is null ? 0 : 1) + (cleanupFailure is null ? 0 : 1);
         var published = results.OfType<WorkResult>().Where(result => result.State != AssemblyState.Failed).ToArray();
         var partial = published.Count(result => result.State == AssemblyState.Partial);
-        DumpClassMaps.Write(run.Ownership, run.Plan.OutputDirectory, published.SelectMany(result => result.Classes));
+        DumpTypeMaps.Write(run.Ownership, run.Plan.OutputDirectory, published.SelectMany(result => result.Types));
         var runState = outcome.Interrupted ? RunState.Interrupted : failed > 0 ? RunState.Failed : RunState.Complete;
         DumpNavigationArtifacts.WriteCatalog(run.Ownership, run.Plan.OutputDirectory, run.RunId, runState, run.Count, partial, failed,
             published.Select(result => new PublishedAssembly(result.Item, result.State)));
@@ -235,7 +235,7 @@ internal static class ExportRunner
     }
 
     private sealed record WorkResult(PlannedAssembly Item, string? StagePath, AssemblyState State,
-        string? Error, IReadOnlyList<DumpClassEntry> Classes);
+        string? Error, IReadOnlyList<DumpTypeEntry> Types);
 
     private sealed record ExportOutcome(WorkResult?[] Results, bool Interrupted, string? RunFailure);
 

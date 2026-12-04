@@ -20,7 +20,7 @@ internal static class DumpNavigationArtifacts
         const string readme = """
             # Assembly source dump
 
-            Map: `assemblies.json` lists published assemblies (`columns` names each row position, `childRelativePath` is relative to this root); each child holds C# and `export-manifest.json`; `namespace-map.md` and `symbol-map.md` map class names to paths; `last-run.log` ends with the run summary.
+            Map: `assemblies.json` lists published assemblies (`columns` names each row position, `childRelativePath` is relative to this root); each child holds C# and `export-manifest.json`; `namespace-map.md` and `symbol-map.md` map type names to paths; `last-run.log` ends with the run summary.
 
             Run from this root; replace the placeholders:
 
