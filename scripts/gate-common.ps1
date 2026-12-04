@@ -262,6 +262,41 @@ function Invoke-DotnetAndLog {
     return [int]$runner.WaitForExitCode()
 }
 
+function Invoke-BoundedProcess {
+    param(
+        [Parameter(Mandatory)][string]$FileName,
+        [string[]]$Arguments = @(),
+        [Parameter(Mandatory)][int]$TimeoutSeconds
+    )
+
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new($FileName)
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.CreateNoWindow = $true
+    foreach ($argument in $Arguments) { $startInfo.ArgumentList.Add($argument) }
+
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    if ($null -eq $process) { throw "Failed to start '$FileName'." }
+    try {
+        $outputTask = $process.StandardOutput.ReadToEndAsync()
+        $errorTask = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+            $process.Kill($true)
+            $process.WaitForExit()
+            throw "Process '$FileName' did not finish within $TimeoutSeconds seconds and was killed."
+        }
+        $process.WaitForExit()
+        return [pscustomobject]@{
+            ExitCode = $process.ExitCode
+            Output   = $outputTask.GetAwaiter().GetResult()
+            Errors   = $errorTask.GetAwaiter().GetResult()
+        }
+    } finally {
+        $process.Dispose()
+    }
+}
+
 function Invoke-BuildGate {
     param([string[]]$AdditionalArgs = @(), [Parameter(Mandatory)][ref]$ExitCode)
 

@@ -34,17 +34,17 @@ All scripts log the full console output to `temp/<name>.log` and append a row to
 | `scripts/test-fast.ps1 [-Filter <expr>]` | `tests/AiNetDecompiler.Tests` | `temp/test-fast.log` | `TestResults/FastTests.trx` |
 | `scripts/test-integration.ps1 [-Filter <expr>]` | `tests/AiNetDecompiler.IntegrationTests` | `temp/test-integration.log` | `TestResults/IntegrationTests.trx` |
 | `scripts/test.ps1 [-Filter <expr>]` | whole solution, `-m:1` | `temp/test.log` | `TestResults/*.trx` |
-| `scripts/smoke.ps1 [-Configuration Debug\|Release] [-SkipBuild]` | build, export a generated probe DLL, check dump artifacts and dry-run | console | - |
+| `scripts/smoke.ps1 [-Configuration Debug\|Release] [-SkipBuild] [-ExporterTimeoutSeconds 120]` | build, export a generated probe DLL, check dump artifacts and dry-run | `temp/smoke.log` | - |
 
 - Extra arguments pass through to `dotnet`. The test scripts add `--blame-hang --blame-hang-dump-type none --blame-hang-timeout 5m`; a hang fails the gate and lists the active tests in the log.
 - `-Filter` is a `dotnet test --filter` expression, e.g. `-Filter "Category=Unit"`.
-- `smoke.ps1` uses `temp/smoke-probe` (probe DLLs) and `temp/smoke-dump` (marked dump, replaced every run). It checks the marker, README, catalog, manifest schema 2, class maps, run log summary and that `--dry-run` leaves the dump unchanged.
+- `smoke.ps1` uses `temp/smoke-probe` (probe DLLs) and `temp/smoke-dump` (marked dump, replaced every run). It checks the marker, README, catalog, manifest schema 2, class maps, run log summary and that `--dry-run` leaves the dump unchanged. Each exporter run is killed and the gate fails after `-ExporterTimeoutSeconds`.
 
 ## Test categories
 
 - `Unit`: pure rule checks (`RepositoryRulesTests`).
 - `Component`: in-process tests of exporter parts with generated assemblies.
-- `Integration`: start `src/AiNetDecompiler/bin/<config>/net10.0/AiNetDecompiler.exe` as a process (`--help`, `--version`, `--doc`, argument errors, export, dry-run).
+- `Integration`: start `src/AiNetDecompiler/bin/<config>/net10.0/AiNetDecompiler.exe` as a process (`--help`, `--version`, `--doc topics|guide` with empty working directory and exit 0, argument and preflight errors with exit 2, export, dry-run).
 
 `RepositoryRulesTests` enforces: at most 800 lines per `.cs` file; no empty or non-rethrowing catches, test hooks, `null!`/`default!`, or numbered step comments in `src/`; no mixed line endings; no system temp use in `src/`, `tests/`, `scripts/`.
 

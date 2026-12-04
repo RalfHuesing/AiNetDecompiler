@@ -225,18 +225,128 @@ public sealed class ExecutableTests
         }
     }
 
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("-h")]
+    public async Task Executable_HelpListsOptionsAndCreatesNothing(string option)
+    {
+        using var temp = TestTempDirectory.Create("export-help-executable-");
+
+        var result = await RunInAsync(temp, option);
+
+        Assert.True(result.ExitCode == 0, result.Output + result.Errors);
+        Assert.Empty(result.Errors);
+        foreach (var expected in new[] { "--output", "--source", "--include", "--exclude", "--dependencies", "--dry-run", "--doc", "--version" })
+            Assert.Contains(expected, result.Output, StringComparison.Ordinal);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(temp.DirectoryPath));
+    }
+
+    [Fact]
+    public async Task Executable_VersionPrintsBuildVersionAndCreatesNothing()
+    {
+        using var temp = TestTempDirectory.Create("export-version-executable-");
+
+        var result = await RunInAsync(temp, "--version");
+
+        Assert.True(result.ExitCode == 0, result.Output + result.Errors);
+        Assert.Empty(result.Errors);
+        Assert.Equal(FileVersionInfo.GetVersionInfo(ExecutablePath()).ProductVersion, result.Output.Trim());
+        Assert.Matches(@"^\d+\.\d+\.\d+", result.Output.Trim());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(temp.DirectoryPath));
+    }
+
+    [Fact]
+    public async Task Executable_DocTopicsListsGuideAndCreatesNothing()
+    {
+        using var temp = TestTempDirectory.Create("export-topics-executable-");
+
+        var result = await RunInAsync(temp, "--doc", "topics");
+
+        Assert.True(result.ExitCode == 0, result.Output + result.Errors);
+        Assert.Empty(result.Errors);
+        Assert.Contains("guide", result.Output, StringComparison.Ordinal);
+        Assert.Contains("AiNetDecompiler.exe --doc guide > usage.md", result.Output, StringComparison.Ordinal);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(temp.DirectoryPath));
+    }
+
+    [Fact]
+    public async Task Executable_DocGuidePrintsEmbeddedUsageGuideAndCreatesNothing()
+    {
+        using var temp = TestTempDirectory.Create("export-guide-executable-");
+        var usage = await File.ReadAllTextAsync(Path.Combine(SolutionRootLocator.Find(), "docs", "usage.md"));
+
+        var result = await RunInAsync(temp, "--doc", "guide");
+
+        Assert.True(result.ExitCode == 0, result.Output + result.Errors);
+        Assert.Empty(result.Errors);
+        Assert.StartsWith("Documentation can be long; consider saving it to a file:", result.Output, StringComparison.Ordinal);
+        Assert.EndsWith(usage, result.Output, StringComparison.Ordinal);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(temp.DirectoryPath));
+    }
+
+    [Fact]
+    public async Task Executable_UnownedOutputDirectoryFailsPreflightWithExitCodeTwoAndStaysUntouched()
+    {
+        using var temp = TestTempDirectory.Create("export-unowned-executable-");
+        var source = AssemblyTestHelper.EmitAssembly(temp, "OwnApp", "public class Root { }");
+        var output = temp.CreateSubdirectory("dump");
+        await File.WriteAllTextAsync(Path.Combine(output, "keep.txt"), "keep");
+        var snapshot = Snapshot(output);
+
+        foreach (var extra in new[] { Array.Empty<string>(), ["--dry-run"] })
+        {
+            var result = await RunAsync(["--output", output, "--source", source, .. extra]);
+
+            Assert.Equal(2, result.ExitCode);
+            Assert.Contains("Export preflight failed", result.Errors, StringComparison.Ordinal);
+            Assert.Equal(snapshot, Snapshot(output));
+        }
+    }
+
+    [Fact]
+    public async Task Executable_UnknownDocTopicAndDocWithExportOptionsFailWithExitCodeTwo()
+    {
+        using var temp = TestTempDirectory.Create("export-doc-errors-executable-");
+
+        var unknown = await RunInAsync(temp, "--doc", "unknown");
+        var combined = await RunInAsync(temp, "--doc", "guide", "--output", temp.GetPath("dump"));
+
+        Assert.Equal(2, unknown.ExitCode);
+        Assert.Contains("Unknown documentation topic", unknown.Errors, StringComparison.Ordinal);
+        Assert.Equal(2, combined.ExitCode);
+        Assert.Contains("--doc cannot be combined", combined.Errors, StringComparison.Ordinal);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(temp.DirectoryPath));
+    }
+
     private static Dictionary<string, string> Snapshot(string directory) => Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
         .ToDictionary(path => Path.GetRelativePath(directory, path), path => Convert.ToBase64String(File.ReadAllBytes(path)), StringComparer.Ordinal);
 
-    private static async Task<(int ExitCode, string Output, string Errors)> RunAsync(params string[] arguments)
+    private static string ExecutablePath()
     {
-        var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+        var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name
+            ?? throw new InvalidOperationException("Test output directory has no configuration folder.");
         var executable = Path.Combine(SolutionRootLocator.Find(), "src", "AiNetDecompiler", "bin",
             configuration, "net10.0", "AiNetDecompiler.exe");
         Assert.True(File.Exists(executable), executable);
-        var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        return executable;
+    }
+
+    private static Task<(int ExitCode, string Output, string Errors)> RunAsync(params string[] arguments) =>
+        RunInAsync(SolutionRootLocator.Find(), arguments);
+
+    private static async Task<(int ExitCode, string Output, string Errors)> RunInAsync(string workingDirectory,
+        params string[] arguments)
+    {
+        var start = new ProcessStartInfo(ExecutablePath())
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = workingDirectory,
+        };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start)!;
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the exporter.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
         var errors = process.StandardError.ReadToEndAsync(timeout.Token);
