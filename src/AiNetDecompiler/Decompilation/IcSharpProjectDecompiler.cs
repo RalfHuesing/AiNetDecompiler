@@ -25,17 +25,14 @@ internal sealed class IcSharpProjectDecompiler : IProjectDecompiler
         var moduleResolver = new UniversalAssemblyResolver(assemblyPath, throwOnError: false, targetFramework: null,
             streamOptions: PEStreamOptions.PrefetchEntireImage);
         using var provenResolver = new ProvenAssemblyDecompilerResolver(moduleResolver, references);
-        var decompiler = new WholeProjectDecompiler(
+        var decompiler = new FaultIsolatingProjectDecompiler(
             new DecompilerSettings
             {
                 RemoveDeadCode = true,
                 YieldReturn = true,
                 AsyncAwait = true,
             },
-            provenResolver,
-            projectWriter: null,
-            assemblyReferenceClassifier: null,
-            debugInfoProvider: null);
-        decompiler.DecompileProject(module, stagingDirectory, cancellationToken);
+            provenResolver, projectWriter: null, referenceClassifier: null);
+        decompiler.Decompile(module, stagingDirectory, cancellationToken);
     }
 }
