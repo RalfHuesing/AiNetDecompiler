@@ -19,7 +19,7 @@ public sealed class ExportCommandLineTests
     [InlineData("--output", "dump", "--source", "input", "--include", "folder/*.dll")]
     [InlineData("--output", "dump", "--source", "input", "--exclude", "C:\\folder\\*.dll")]
     [InlineData("--output", "dump", "--source", "input", "--exclude", "bad|name.dll")]
-    [InlineData("--output", "dump", "--source", "input", "--exclude", "DevExpress**.dll")]
+    [InlineData("--output", "dump", "--source", "input", "--exclude", "Fabrikam**.dll")]
     [InlineData("--output", "dump", "--source", "input", "--include", "bad\u0001.dll")]
     [InlineData("--output", "dump", "--source", "input", "--exclude", "")]
     [InlineData("--output", "dump", "--source", "input", "--timeout")]
@@ -54,7 +54,7 @@ public sealed class ExportCommandLineTests
         ExportArguments? parsed = null;
 
         var exitCode = await ExportCommandLine.InvokeAsync([
-            "--exclude", "DevExpress*.dll", "--source", @"C:\VendorA", "--include", "Product?.dll",
+            "--exclude", "Fabrikam*.dll", "--source", @"C:\VendorA", "--include", "Product?.dll",
             "--output", "dump", "--source", @"C:\VendorB\Product.exe", "--include", "Own*.dll",
             "--exclude", "Other*.dll", "--dependencies", "none", "--dry-run"],
             arguments => { parsed = arguments; return Task.FromResult(0); }, output, errors);
@@ -65,7 +65,7 @@ public sealed class ExportCommandLineTests
         Assert.Equal("dump", arguments.OutputDirectory);
         Assert.Equal([@"C:\VendorA", @"C:\VendorB\Product.exe"], arguments.Sources);
         Assert.Equal(["Product?.dll", "Own*.dll"], arguments.Includes);
-        Assert.Equal(["DevExpress*.dll", "Other*.dll"], arguments.Excludes);
+        Assert.Equal(["Fabrikam*.dll", "Other*.dll"], arguments.Excludes);
         Assert.Equal(ExportDependencyMode.None, arguments.Dependencies);
         Assert.True(arguments.DryRun);
     }

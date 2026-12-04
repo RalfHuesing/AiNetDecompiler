@@ -95,9 +95,9 @@ public sealed class ExportPlanningTests
         using var temp = TestTempDirectory.Create("export-excluded-sources-");
         var sources = temp.GetPath("sources");
         var selected = Emit(Path.Combine(sources, "nested", "App.exe"), "App");
-        var excluded = Emit(Path.Combine(sources, "deep", "DevExpressA.dll"), "DevExpressA");
+        var excluded = Emit(Path.Combine(sources, "deep", "FabrikamA.dll"), "FabrikamA");
         var arguments = new ExportArguments(temp.GetPath("dump"), [sources, excluded])
-        { Excludes = ["devexpress?.DLL", "Absent*.dll"] };
+        { Excludes = ["fabrikam?.DLL", "Absent*.dll"] };
 
         var plan = ExportPlanner.Create(arguments);
 
@@ -111,20 +111,20 @@ public sealed class ExportPlanningTests
         using var temp = TestTempDirectory.Create("export-exclusions-");
         var sources = temp.GetPath("sources");
         var leaf = Emit(Path.Combine(sources, "Vendor.Leaf.dll"), "Vendor.Leaf");
-        var excluded = Emit(Path.Combine(sources, "DevExpressA.dll"), "DevExpressA", ["Vendor.Leaf"]);
-        var root = Emit(Path.Combine(sources, "App.dll"), "App", ["DevExpressA"]);
+        var excluded = Emit(Path.Combine(sources, "FabrikamA.dll"), "FabrikamA", ["Vendor.Leaf"]);
+        var root = Emit(Path.Combine(sources, "App.dll"), "App", ["FabrikamA"]);
         var arguments = new ExportArguments(temp.GetPath("dump"), [sources, excluded])
-        { Includes = ["App.dll"], Excludes = ["devexpress?.DLL", "NoMatch*.dll"] };
+        { Includes = ["App.dll"], Excludes = ["fabrikam?.DLL", "NoMatch*.dll"] };
 
         var plan = ExportPlanner.Create(arguments);
 
         Assert.Equal(root, Assert.Single(plan.Assemblies).SourcePath);
         var exclusion = Assert.Single(plan.Exclusions);
         Assert.Equal(excluded, exclusion.SourcePath);
-        Assert.Equal("exclude:devexpress?.DLL", exclusion.Rule);
+        Assert.Equal("exclude:fabrikam?.DLL", exclusion.Rule);
         var assembly = Assert.Single(plan.Assemblies);
         Assert.Contains(assembly.FilteredReferences, edge => edge.Reference.ResolvedPath == excluded
-            && edge.Rule == "exclude:devexpress?.DLL");
+            && edge.Rule == "exclude:fabrikam?.DLL");
         Assert.Contains(assembly.DecompilationReferences, edge => edge.ResolvedPath == excluded);
         Assert.DoesNotContain(plan.Assemblies, item => item.SourcePath == leaf);
         Assert.False(Directory.Exists(arguments.OutputDirectory));

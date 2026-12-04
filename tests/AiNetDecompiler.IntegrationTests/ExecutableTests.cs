@@ -114,7 +114,7 @@ public sealed class ExecutableTests
     {
         using var temp = TestTempDirectory.Create("export-exclude-executable-");
         var leaf = AssemblyTestHelper.EmitAssembly(temp, "VendorLeaf", "namespace Vendor; public class Base { }");
-        var vendor = AssemblyTestHelper.EmitAssembly(temp, "DevExpressA", "public class ThirdParty : Vendor.Base { }", leaf);
+        var vendor = AssemblyTestHelper.EmitAssembly(temp, "FabrikamA", "public class ThirdParty : Vendor.Base { }", leaf);
         var root = AssemblyTestHelper.EmitAssembly(temp, "OwnApp", "public class Root : ThirdParty { public int Value => 7; }", vendor, leaf);
         var sources = temp.CreateSubdirectory("sources");
         foreach (var path in new[] { leaf, vendor, root }) File.Move(path, Path.Combine(sources, Path.GetFileName(path)));
@@ -122,13 +122,13 @@ public sealed class ExecutableTests
         vendor = Path.Combine(sources, Path.GetFileName(vendor));
         var output = temp.GetPath("dump");
         var preview = await RunAsync("--output", output, "--source", sources, "--include", "Own*.dll",
-            "--source", vendor, "--exclude", "devexpress?.DLL", "--dry-run");
+            "--source", vendor, "--exclude", "fabrikam?.DLL", "--dry-run");
         Assert.True(preview.ExitCode == 0, preview.Output + preview.Errors);
-        Assert.Contains("DevExpressA.dll", preview.Output, StringComparison.Ordinal);
-        Assert.Contains("exclude:devexpress?.DLL", preview.Output, StringComparison.Ordinal);
+        Assert.Contains("FabrikamA.dll", preview.Output, StringComparison.Ordinal);
+        Assert.Contains("exclude:fabrikam?.DLL", preview.Output, StringComparison.Ordinal);
         Assert.False(Directory.Exists(output));
         var result = await RunAsync("--output", output, "--source", sources, "--include", "Own*.dll",
-            "--source", vendor, "--exclude", "devexpress?.DLL", "--exclude", "Unmatched*.dll");
+            "--source", vendor, "--exclude", "fabrikam?.DLL", "--exclude", "Unmatched*.dll");
 
         Assert.True(result.ExitCode == 0, result.Output + result.Errors);
         var manifestPath = Assert.Single(Directory.GetFiles(output, "export-manifest.json", SearchOption.AllDirectories));
@@ -139,7 +139,7 @@ public sealed class ExecutableTests
         using var dependencies = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(child,
             manifest.RootElement.GetProperty("dependenciesPath").GetString()!)));
         Assert.Contains(dependencies.RootElement.GetProperty("filteredEdges").EnumerateArray(), edge =>
-            edge.GetProperty("rule").GetString() == "exclude:devexpress?.DLL");
+            edge.GetProperty("rule").GetString() == "exclude:fabrikam?.DLL");
     }
 
     [Fact]

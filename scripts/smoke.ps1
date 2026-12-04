@@ -96,12 +96,12 @@ namespace SmokeFixture
         throw "Failed to create managed probe assembly: $assembly"
     }
     $probeAssemblyName = [Reflection.AssemblyName]::GetAssemblyName($assembly).Name
-    $excludedProbe = Join-Path $probeDirectory 'DevExpressSmokeProbe.dll'
+    $excludedProbe = Join-Path $probeDirectory 'FabrikamSmokeProbe.dll'
     Copy-Item -LiteralPath $assembly -Destination $excludedProbe -Force
 
     $dumpDirectory = Join-Path $repoRoot 'temp/smoke-dump'
     Write-SmokeLog "[INFO] Exporting managed probe to $dumpDirectory"
-    $exportArguments = @('--output', $dumpDirectory, '--source', $probeDirectory, '--include', '*Probe.dll', '--exclude', 'devexpress*.DLL')
+    $exportArguments = @('--output', $dumpDirectory, '--source', $probeDirectory, '--include', '*Probe.dll', '--exclude', 'fabrikam*.DLL')
     $export = Invoke-Exporter $exporter ($exportArguments + @('--dependencies', 'none'))
     if ($export.ExitCode -ne 0) { throw "Export failed with exit code $($export.ExitCode). See temp/smoke-dump/last-run.log." }
 
@@ -194,7 +194,7 @@ namespace SmokeFixture
     $preview = Invoke-Exporter $exporter ($exportArguments + @('--dry-run'))
     if ($preview.ExitCode -ne 0) { throw "Dry-run failed with exit code $($preview.ExitCode)." }
     if ($preview.Output -notmatch 'Selected.*SmokeProbe.dll' -or
-        $preview.Output -notmatch 'Excluded.*DevExpressSmokeProbe.dll.*exclude:devexpress\*.DLL') {
+        $preview.Output -notmatch 'Excluded.*FabrikamSmokeProbe.dll.*exclude:fabrikam\*.DLL') {
         throw "Dry-run did not identify the selected and excluded probe assemblies: $($preview.Output)"
     }
     $afterPreview = @(Get-ChildItem -LiteralPath $dumpDirectory -File -Recurse | Sort-Object FullName | ForEach-Object {

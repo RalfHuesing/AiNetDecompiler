@@ -33,7 +33,7 @@ $exportArgs = @(
     '--source', 'C:\Programme\MyApplication',
     '--include', 'MyCompany*.dll',
     '--include', 'MyApplication.exe',
-    '--exclude', 'DevExpress*.dll',
+    '--exclude', 'Fabrikam*.dll',
     '--dependencies', 'none'
 )
 & $decompiler @exportArgs --dry-run
