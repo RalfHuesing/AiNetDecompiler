@@ -11,6 +11,8 @@ Harden the exporter with findings from a real-world export and add small, approv
 - E3 type maps: `namespace-map.md` and `symbol-map.md` include all type kinds (class, record, struct, interface, enum, delegate). Line format unchanged.
 - E4 `--timeout <seconds>`: optional, per-assembly decompilation timeout, default 180, positive integer; additive CLI change.
 
+- E5 NuGet update: all packages to the latest stable version compatible with `net10.0`. Stay on the .NET 10 line for Microsoft runtime/SDK-aligned packages (no 11.x). Target framework stays `net10.0`. A decompiler package update may change generated source; the final real export reports such drift.
+
 ## Non-goals
 
 - Building maps from metadata instead of Roslyn parsing (no current need; partial/nested type mapping risk).

@@ -7,6 +7,7 @@
     { "id": "E2", "title": "Portable/embedded PDB support with id match", "owner": "sonnet-high", "status": "pending" },
     { "id": "E3", "title": "Type maps include all type kinds", "owner": "sonnet-high", "status": "pending" },
     { "id": "E4", "title": "--timeout option", "owner": "sonnet-high", "status": "pending" },
+    { "id": "E5", "title": "Update all NuGet packages to latest stable compatible with net10.0 (no .NET 11 package lines); report decompiler output changes", "owner": "sonnet-medium", "status": "pending" },
     { "id": "R", "title": "Independent review E1-E4 + one fix pass", "owner": "sonnet reviewer + fixer", "status": "pending" },
     { "id": "V", "title": "Final real export into temp/real-export, gates, confidentiality grep", "owner": "orchestrator", "status": "pending" }
   ]
