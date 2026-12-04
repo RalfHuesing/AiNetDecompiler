@@ -619,7 +619,8 @@ public sealed class ExportRunnerTests
     {
         using var temp = TestTempDirectory.Create("export-configured-timeout-");
         var source = AssemblyTestHelper.EmitAssembly(temp, "Slow", "public class Slow { }");
-        var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]) { DecompilationTimeout = TimeSpan.FromMilliseconds(1) });
+        // A zero timeout expires before the decompiler starts, so the outcome does not depend on how fast it runs.
+        var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]) { DecompilationTimeout = TimeSpan.Zero });
 
         var result = await RunAsync(plan, expectedExitCode: 1);
 
