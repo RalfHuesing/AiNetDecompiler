@@ -7,7 +7,7 @@
     { "id": "E2", "title": "Portable/embedded PDB support with id match", "owner": "sonnet-high", "status": "done", "notes": "aaf83d1; embedded or id-matching sidecar portable PDB, names only (no sequence points); sidecar not part of the content hash" },
     { "id": "E3", "title": "Type maps include all type kinds", "owner": "sonnet-high", "status": "done", "notes": "8db2936; DumpClassMaps renamed DumpTypeMaps" },
     { "id": "E4", "title": "--timeout option", "owner": "sonnet-high", "status": "done", "notes": "b97543f; 1..4294967 s (CancelAfter limit), default 180, also rejected together with --doc" },
-    { "id": "E5", "title": "Update all NuGet packages to latest stable compatible with net10.0 (no .NET 11 package lines); report decompiler output changes", "owner": "sonnet-medium", "status": "pending" },
+    { "id": "E5", "title": "Update all NuGet packages to latest stable compatible with net10.0 (no .NET 11 package lines); report decompiler output changes", "owner": "sonnet-medium", "status": "done", "notes": "a483425; ICSharpCode.Decompiler 10.0.1.8346->11.2.0.10050, Roslyn 5.9.0->5.12.0, System.CommandLine 2.0.11->2.0.15, NetAnalyzers 10.0.401->10.0.404, Meziantou 3.0.290->3.0.344, xunit.v3 3.2.2->4.0.4 (core.mtp-off), runner 3.1.5->4.0.2, Test.Sdk 18.8.1->18.12.0, coverlet 10.0.1->10.1.1; no packages removed; no vulnerabilities" },
     { "id": "R", "title": "Independent review E1-E4 + one fix pass", "owner": "sonnet reviewer + fixer", "status": "pending" },
     { "id": "V", "title": "Final real export into temp/real-export, gates, confidentiality grep", "owner": "orchestrator", "status": "pending" }
   ]
