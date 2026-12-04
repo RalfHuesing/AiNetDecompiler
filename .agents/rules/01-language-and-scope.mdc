@@ -9,3 +9,4 @@ alwaysApply: true
 - Talk to the user in German.
 - Everything in the repository is English: code, comments, docs, rules, tasks, commit messages.
 - Keep changes inside this repository.
+- Windows host: change file content only with the Edit/Write tools. No `sed -i`, no heredocs, no inline Python/PowerShell scripts that write files. Longer helper scripts go into `temp/` as files.
