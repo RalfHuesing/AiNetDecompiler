@@ -35,6 +35,9 @@ internal sealed class ProvenAssemblyDecompilerResolver(
         }
     }
 
+    /// <summary>Holds nothing: proven paths come from the reference closure, not from file-system probing.</summary>
+    public IDisposable? BeginSnapshot() => null;
+
     public MetadataFile? ResolveModule(MetadataFile mainModule, string moduleName) => fallback.ResolveModule(mainModule, moduleName);
     public Task<MetadataFile?> ResolveAsync(IAssemblyReference reference) => Task.FromResult(ResolveCore(reference));
     public Task<MetadataFile?> ResolveModuleAsync(MetadataFile mainModule, string moduleName) => fallback.ResolveModuleAsync(mainModule, moduleName);
