@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Runs the fast tests for AiNetDecompiler and writes the complete console output
-    to a fixed file at temp/test-fast.log and test results to TestResults/FastTests.trx.
+    to a fixed file at temp/test-fast.log and test results to temp/TestResults/FastTests.trx.
 
 .DESCRIPTION
     Agents and automated workflows can inspect the complete execution output

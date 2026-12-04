@@ -144,7 +144,7 @@ function Get-RepoRoot {
 function Initialize-GateDirectories {
     param([Parameter(Mandatory)][string]$RepoRoot)
     $tempDir = Join-Path $RepoRoot 'temp'
-    $resultsDir = Join-Path $RepoRoot 'TestResults'
+    $resultsDir = Join-Path $tempDir 'TestResults'
     if (-not (Test-Path $tempDir)) { New-Item -ItemType Directory -Path $tempDir -Force | Out-Null }
     if (-not (Test-Path $resultsDir)) { New-Item -ItemType Directory -Path $resultsDir -Force | Out-Null }
     return [pscustomobject]@{ TempDir = $tempDir; ResultsDir = $resultsDir }

@@ -2,7 +2,7 @@
   "task": "decompiler-port",
   "concept": "Concept.md",
   "source": "C:\\Daten\\Entwicklung\\Ralf\\AiNetCodeNavigator",
-  "status": "in_progress",
+  "status": "done",
   "items": [
     {
       "id": "P1",
@@ -60,7 +60,8 @@
       "id": "P7",
       "title": "Orchestrator review: diff vs. old exporter, leftover old names, full gate, close task",
       "owner": "orchestrator",
-      "status": "pending"
+      "status": "done",
+      "notes": "No old names outside tasks/. build/test/smoke green. Moved TRX results from repo TestResults/ to temp/TestResults/. Open: real release push/tag path and its failure recovery untested; workflow not yet run on GitHub."
     }
   ]
 }

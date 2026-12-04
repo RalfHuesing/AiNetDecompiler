@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Runs all tests in the AiNetDecompiler solution and writes the complete console output
-    to a fixed file at temp/test.log and test results to TestResults/.
+    to a fixed file at temp/test.log and test results to temp/TestResults/.
 
 .DESCRIPTION
     Agents and automated workflows can inspect the complete execution output

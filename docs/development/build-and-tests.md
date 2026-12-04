@@ -31,9 +31,9 @@ All scripts log the full console output to `temp/<name>.log` and append a row to
 | Script | Runs | Log | TRX |
 | --- | --- | --- | --- |
 | `scripts/build.ps1 [-TimeoutMinutes 10] [dotnet args]` | `dotnet build AiNetDecompiler.slnx` | `temp/build.log` | - |
-| `scripts/test-fast.ps1 [-Filter <expr>] [-TimeoutMinutes 30]` | `tests/AiNetDecompiler.Tests` | `temp/test-fast.log` | `TestResults/FastTests.trx` |
-| `scripts/test-integration.ps1 [-Filter <expr>] [-TimeoutMinutes 30]` | `tests/AiNetDecompiler.IntegrationTests` | `temp/test-integration.log` | `TestResults/IntegrationTests.trx` |
-| `scripts/test.ps1 [-Filter <expr>] [-TimeoutMinutes 30]` | whole solution, `-m:1` | `temp/test.log` | `TestResults/*.trx` |
+| `scripts/test-fast.ps1 [-Filter <expr>] [-TimeoutMinutes 30]` | `tests/AiNetDecompiler.Tests` | `temp/test-fast.log` | `temp/TestResults/FastTests.trx` |
+| `scripts/test-integration.ps1 [-Filter <expr>] [-TimeoutMinutes 30]` | `tests/AiNetDecompiler.IntegrationTests` | `temp/test-integration.log` | `temp/TestResults/IntegrationTests.trx` |
+| `scripts/test.ps1 [-Filter <expr>] [-TimeoutMinutes 30]` | whole solution, `-m:1` | `temp/test.log` | `temp/TestResults/*.trx` |
 | `scripts/smoke.ps1 [-Configuration Debug\|Release] [-SkipBuild] [-ExporterTimeoutSeconds 120]` | build, export a generated probe DLL, check dump artifacts and dry-run | `temp/smoke.log` | - |
 
 - `deploy.ps1` and `release.ps1` (not gates) are documented in [release.md](release.md).
@@ -53,4 +53,4 @@ All scripts log the full console output to `temp/<name>.log` and append a row to
 
 ## Temporary files
 
-Tests, scripts and tooling write only under the gitignored `temp/` (`TestTempDirectory` creates `temp/<prefix><guid>` and deletes it on dispose). Never use the system temp directory. `temp/` and `TestResults/` are not committed.
+Tests, scripts and tooling write only under the gitignored `temp/` (`TestTempDirectory` creates `temp/<prefix><guid>` and deletes it on dispose). Never use the system temp directory. `temp/` is not committed.

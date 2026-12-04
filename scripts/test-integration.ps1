@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Runs the integration tests for AiNetDecompiler and writes the complete console output
-    to a fixed file at temp/test-integration.log and test results to TestResults/IntegrationTests.trx.
+    to a fixed file at temp/test-integration.log and test results to temp/TestResults/IntegrationTests.trx.
 
 .DESCRIPTION
     Agents and automated workflows can inspect the complete execution output
