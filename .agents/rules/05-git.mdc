@@ -1,0 +1,13 @@
+---
+description: Commit automatically, preserve unrelated work.
+globs: '*'
+alwaysApply: true
+---
+
+# Git
+
+- Commit each completed, verified slice automatically (code, docs, rules). Do not wait for a commit request.
+- Note `HEAD` and working-tree status before editing. Never stage unrelated or pre-existing changes.
+- Never `git add .`, `git add -A` or `git commit -a`; stage explicit paths.
+- Conventional Commits, English.
+- No push, amend or history rewrite unless the user asks.

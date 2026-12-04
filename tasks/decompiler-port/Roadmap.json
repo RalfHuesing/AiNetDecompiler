@@ -1,0 +1,50 @@
+{
+  "task": "decompiler-port",
+  "concept": "Concept.md",
+  "source": "C:\\Daten\\Entwicklung\\Ralf\\AiNetCodeNavigator",
+  "status": "in_progress",
+  "items": [
+    {
+      "id": "P1",
+      "title": "Agent scaffolding: CLAUDE.md, AGENTS.md, .agents/rules, docs index, task folder",
+      "owner": "orchestrator",
+      "status": "done"
+    },
+    {
+      "id": "P2",
+      "title": "Repo config and solution: props, global.json, editorconfig, gitignore, slnx",
+      "owner": "sonnet-high",
+      "status": "pending"
+    },
+    {
+      "id": "P3",
+      "title": "Port exporter + decompiler closure into src/AiNetDecompiler with renames; build green",
+      "owner": "sonnet-high",
+      "status": "pending"
+    },
+    {
+      "id": "P4",
+      "title": "Port fast + integration tests and RepositoryRulesTests; build/test/gate scripts; smoke script",
+      "owner": "sonnet-high",
+      "status": "pending"
+    },
+    {
+      "id": "P5",
+      "title": "Docs: usage.md (embedded guide), development/build-and-tests.md, docs/README.md",
+      "owner": "sonnet-high",
+      "status": "pending"
+    },
+    {
+      "id": "P6",
+      "title": "deploy.ps1, release.ps1, .github/workflows/release.yml, README.md",
+      "owner": "sonnet-medium",
+      "status": "pending"
+    },
+    {
+      "id": "P7",
+      "title": "Orchestrator review: diff vs. old exporter, leftover old names, full gate, close task",
+      "owner": "orchestrator",
+      "status": "pending"
+    }
+  ]
+}

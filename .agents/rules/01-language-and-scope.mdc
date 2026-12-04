@@ -1,0 +1,11 @@
+---
+description: Language and repository boundaries.
+globs: '*'
+alwaysApply: true
+---
+
+# Language and scope
+
+- Talk to the user in German.
+- Everything in the repository is English: code, comments, docs, rules, tasks, commit messages.
+- Keep changes inside this repository.

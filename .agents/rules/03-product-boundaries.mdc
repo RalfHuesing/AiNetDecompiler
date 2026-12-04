@@ -1,0 +1,14 @@
+---
+description: Product guardrails.
+globs: '*'
+alwaysApply: true
+---
+
+# Product boundaries
+
+- Windows only. No non-Windows code paths, platform branches or platform skips.
+- Never load assemblies for execution; read metadata and decompile only.
+- Write only inside the validated, marked output dump. Never modify source inputs.
+- Keep the CLI contract in `docs/usage.md` stable (options, exit codes, dump layout, schemas). Changes need user approval and a docs update.
+- No MCP server, IDE integration, linting or code auditing features.
+- Progress on stdout; errors on stderr.

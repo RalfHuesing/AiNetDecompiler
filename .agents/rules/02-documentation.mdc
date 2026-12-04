@@ -1,0 +1,13 @@
+---
+description: Keep agent docs current and token-efficient.
+globs: '*'
+alwaysApply: true
+---
+
+# Documentation
+
+- `docs/` and `.agents/` are written for agents: terse, factual, no prose padding, no history.
+- Update affected `docs/` pages in the same commit as the change. `docs/` describes only implemented, verified state; plans belong in `tasks/`.
+- One fact, one place. Link instead of repeating. Keep `docs/README.md` and `AGENTS.md` accurate.
+- `docs/usage.md` is embedded into the exe (`--doc guide`); it is the only usage copy. Do not duplicate it in code or other files.
+- Code comments only for intent not derivable from code or docs (invariants, external constraints, deliberate deviations).

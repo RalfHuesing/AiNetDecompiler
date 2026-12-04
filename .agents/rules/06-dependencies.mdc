@@ -1,0 +1,12 @@
+---
+description: NuGet dependency policy.
+globs: '*'
+alwaysApply: true
+---
+
+# Dependencies
+
+- Prefer a maintained NuGet package over reimplementing general infrastructure.
+- Central package management: pin exact stable versions in `Directory.Packages.props`. No floating or prerelease versions.
+- No packages with known vulnerabilities, incompatible licenses or abandoned maintenance.
+- Remove packages that are no longer referenced.

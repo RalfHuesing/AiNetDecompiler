@@ -1,0 +1,18 @@
+---
+description: Code quality rules.
+globs: '*'
+alwaysApply: true
+---
+
+# Code quality
+
+- Read the owning code and docs before editing. Existing code is evidence, not authority.
+- Fix causes in the owning component; no special-case wrappers, fallbacks or second implementations.
+- One runtime path per behavior. Test seams are real dependencies (`TimeProvider`, injected abstractions), never test-only flags or environment switches.
+- Preserve failure, cancellation and resource-lifetime semantics; never disguise failure as success.
+- No empty or best-effort catches. Catch specific expected exceptions with a reason; otherwise propagate.
+- No `!`/`null!` suppression where a type can express the state.
+- Extract cohesive responsibilities; no abstractions for hypothetical reuse. Remove dead code.
+- Comments: only non-obvious intent. No narrating, step-numbering or changelog comments.
+- Tests check behavior through the real entry point, not implementation details. No fixed delays as proof.
+- `RepositoryRulesTests` enforces repository rules; do not add exceptions to pass.

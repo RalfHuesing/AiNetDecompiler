@@ -1,0 +1,20 @@
+---
+description: Verify changes before committing.
+globs: '*'
+alwaysApply: true
+---
+
+# Verification
+
+- Cover observable behavior changes with automated tests, including failure cases. Reproduce defects with a failing test first when feasible.
+- Never claim a check passed without running it.
+- Gates (PowerShell 7, from repo root):
+  - `pwsh -File ./scripts/build.ps1`: build, analyzers, warnings as errors.
+  - `pwsh -File ./scripts/test-fast.ps1 [-Filter <expr>]`: unit tests.
+  - `pwsh -File ./scripts/test-integration.ps1 [-Filter <expr>]`: exe-level tests.
+  - `pwsh -File ./scripts/test.ps1`: all tests.
+  - `pwsh -File ./scripts/smoke.ps1`: end-to-end export of a generated probe assembly.
+- Per code slice: build + narrowest affected tests. At task completion: `test.ps1` and `smoke.ps1`.
+- Docs-only changes: review diff, run `git diff --check`.
+- Script output goes to `temp/*.log`; read those logs on failure.
+- Do not weaken tests, analyzers or timeouts to pass. Report stalls instead of masking them.
