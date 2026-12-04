@@ -433,3 +433,24 @@ function Invoke-TestGate {
     }
     $ExitCode.Value = $exitCodeValue
 }
+
+# Self-contained win-x64, multi-file: the runtime ships next to the exe so no .NET install is needed.
+# Single-file is avoided because ICSharpCode.Decompiler and Roslyn load many assemblies and the old release shipped the same layout.
+function Invoke-PublishDecompiler {
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [Parameter(Mandatory)][string]$OutputDir,
+        [Parameter(Mandatory)][string]$LogFile,
+        [string]$Configuration = 'Release',
+        [int]$TimeoutMinutes = 10
+    )
+
+    $project = Join-Path $RepoRoot 'src/AiNetDecompiler/AiNetDecompiler.csproj'
+    $publishArgs = @('publish', $project, '-c', $Configuration, '-r', 'win-x64', '--self-contained', 'true',
+        '-p:PublishSingleFile=false', '-p:PublishTrimmed=false', '-o', $OutputDir)
+    $exitCode = Invoke-DotnetAndLog -Arguments $publishArgs -LogFile $LogFile -RepoRoot $RepoRoot -TimeoutMinutes $TimeoutMinutes
+    if ($exitCode -ne 0) { throw "dotnet publish failed with exit code $exitCode. See $LogFile." }
+    $exe = Join-Path $OutputDir 'AiNetDecompiler.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Published executable is missing: $exe" }
+    return $exe
+}
