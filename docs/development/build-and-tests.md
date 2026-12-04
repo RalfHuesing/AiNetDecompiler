@@ -42,7 +42,7 @@ All scripts log the full console output to `temp/<name>.log` and append a row to
 - A test gate that executed zero tests (for example a filter matching nothing) fails.
 - `-Filter` is a `dotnet test --filter` expression, e.g. `-Filter "Category=Unit"`.
 - Test projects reference `xunit.v3.core.mtp-off` (not `xunit.v3.core`): the default xunit v3 4.x package uses Microsoft.Testing.Platform v2, which the .NET 10 SDK refuses to run through the VSTest-based `dotnet test` mode the gates use. Assembly-wide parallelization is disabled in the integration tests via `[assembly: Parallelization(Mode = ParallelMode.None)]`.
-- `smoke.ps1` uses `temp/smoke-probe` (probe DLLs) and `temp/smoke-dump` (marked dump, replaced every run). It checks the marker, README, catalog, manifest schema 2, type maps, a `complete` dependency-free probe export with no diagnostics, the run log summary and that `--dry-run` leaves the dump unchanged. Each exporter run is killed and the gate fails after `-ExporterTimeoutSeconds`.
+- `smoke.ps1` uses `temp/smoke-probe` (probe DLLs, recreated every run) and `temp/smoke-dump` (marked dump, replaced every run). It checks the marker, README, catalog, manifest schema 2, type maps, a `complete` dependency-free probe export with no diagnostics, the run log summary and that `--dry-run` leaves the dump unchanged. Each exporter run is killed and the gate fails after `-ExporterTimeoutSeconds`.
 
 ## Test categories
 

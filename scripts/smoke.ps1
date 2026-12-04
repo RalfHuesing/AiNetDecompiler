@@ -79,9 +79,9 @@ function Invoke-Smoke {
     }
 
     $probeDirectory = Join-Path $repoRoot 'temp/smoke-probe'
+    if (Test-Path -LiteralPath $probeDirectory) { Remove-Item -LiteralPath $probeDirectory -Recurse -Force }
     $null = New-Item -ItemType Directory -Path $probeDirectory -Force
     $assembly = Join-Path $probeDirectory 'SmokeProbe.dll'
-    if (Test-Path -LiteralPath $assembly) { Remove-Item -LiteralPath $assembly -Force }
     $probeSource = @'
 namespace SmokeFixture
 {
