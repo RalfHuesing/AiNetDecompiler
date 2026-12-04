@@ -3,7 +3,7 @@
   "concept": "Concept.md",
   "status": "in_progress",
   "items": [
-    { "id": "E1", "title": "Real-export fixes: deterministic partial output, final HintPaths, CRLF sln, runtime refs without paths, hash regression test", "owner": "sonnet-high", "status": "in_progress" },
+    { "id": "E1", "title": "Real-export fixes: deterministic partial output, final HintPaths, CRLF sln, runtime refs without paths, hash regression test", "owner": "sonnet-high", "status": "done", "notes": "7f69276, 3997859, 893e30a, e9c1133; real export: 1854/1858 HintPaths resolve, deterministic partial output" },
     { "id": "E2", "title": "Portable/embedded PDB support with id match", "owner": "sonnet-high", "status": "pending" },
     { "id": "E3", "title": "Type maps include all type kinds", "owner": "sonnet-high", "status": "pending" },
     { "id": "E4", "title": "--timeout option", "owner": "sonnet-high", "status": "pending" },
