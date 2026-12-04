@@ -5,6 +5,7 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
 
 namespace AiNetDecompiler.TestKit;
 
@@ -91,6 +92,29 @@ public static class AssemblyTestHelper
 
         var outputPath = temp.GetPath($"{assemblyName}.dll");
         File.WriteAllBytes(outputPath, image.ToArray());
+        return outputPath;
+    }
+
+    /// <summary>Emits a library with a portable PDB: next to it as <c>&lt;name&gt;.pdb</c> or embedded in the assembly.</summary>
+    public static string EmitAssemblyWithPortablePdb(TestTempDirectory temp, string name, string source, bool embedded,
+        string? subdirectory = null)
+    {
+        ArgumentNullException.ThrowIfNull(temp);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+
+        var compilation = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)], CoreReferences.Value,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Debug));
+        using var peStream = new MemoryStream();
+        using var pdbStream = new MemoryStream();
+        var options = new EmitOptions(debugInformationFormat: embedded ? DebugInformationFormat.Embedded : DebugInformationFormat.PortablePdb);
+        var emit = compilation.Emit(peStream, embedded ? null : pdbStream, options: options);
+        if (!emit.Success) throw new InvalidOperationException(string.Join(Environment.NewLine, emit.Diagnostics));
+
+        var directory = subdirectory is null ? temp.DirectoryPath : temp.CreateSubdirectory(subdirectory);
+        var outputPath = Path.Combine(directory, name + ".dll");
+        File.WriteAllBytes(outputPath, peStream.ToArray());
+        if (!embedded) File.WriteAllBytes(Path.ChangeExtension(outputPath, ".pdb"), pdbStream.ToArray());
         return outputPath;
     }
 

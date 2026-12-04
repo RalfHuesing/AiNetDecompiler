@@ -6,6 +6,7 @@ using ICSharpCode.Decompiler.CSharp;
 using ICSharpCode.Decompiler.CSharp.OutputVisitor;
 using ICSharpCode.Decompiler.CSharp.ProjectDecompiler;
 using ICSharpCode.Decompiler.CSharp.Syntax;
+using ICSharpCode.Decompiler.DebugInfo;
 using ICSharpCode.Decompiler.Metadata;
 using ICSharpCode.Decompiler.Semantics;
 using ICSharpCode.Decompiler.TypeSystem;
@@ -19,8 +20,8 @@ namespace AiNetDecompiler.Decompilation;
 /// file: a failing file is deleted and reported after the project file is complete, every other file is written.
 /// </summary>
 internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAssemblyResolver assemblyResolver,
-    AssemblyReferenceClassifier? referenceClassifier, string publishedDirectory)
-    : WholeProjectDecompiler(settings, assemblyResolver, projectWriter: null, referenceClassifier, debugInfoProvider: null)
+    AssemblyReferenceClassifier? referenceClassifier, string publishedDirectory, IDebugInfoProvider? debugInfoProvider = null)
+    : WholeProjectDecompiler(settings, assemblyResolver, projectWriter: null, referenceClassifier, debugInfoProvider)
 {
     private readonly ConcurrentBag<DecompilerException> failures = [];
     private CancellationToken cancellationToken;
