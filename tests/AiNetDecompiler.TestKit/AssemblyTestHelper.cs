@@ -118,8 +118,14 @@ public static class AssemblyTestHelper
         return outputPath;
     }
 
+    /// <summary>Emits a library that embeds <paramref name="content"/> as the managed resource <paramref name="resourceName"/>.</summary>
+    public static string EmitAssemblyWithEmbeddedResource(TestTempDirectory temp, string name, string source,
+        string resourceName, byte[] content)
+        => Emit(temp, name, source, OutputKind.DynamicallyLinkedLibrary, "dll", [],
+            [new ResourceDescription(resourceName, () => new MemoryStream(content), isPublic: true)]);
+
     private static string Emit(TestTempDirectory temp, string name, string source, OutputKind outputKind,
-        string extension, string[] additionalReferences)
+        string extension, string[] additionalReferences, ResourceDescription[]? resources = null)
     {
         ArgumentNullException.ThrowIfNull(temp);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -134,7 +140,7 @@ public static class AssemblyTestHelper
             new CSharpCompilationOptions(outputKind));
 
         using var peStream = new MemoryStream();
-        var emit = compilation.Emit(peStream);
+        var emit = compilation.Emit(peStream, manifestResources: resources);
         if (!emit.Success)
         {
             throw new InvalidOperationException(string.Join(Environment.NewLine, emit.Diagnostics));

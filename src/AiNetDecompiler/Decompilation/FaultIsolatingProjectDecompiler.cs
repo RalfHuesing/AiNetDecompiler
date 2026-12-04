@@ -14,10 +14,13 @@ using ICSharpCode.Decompiler.TypeSystem;
 namespace AiNetDecompiler.Decompilation;
 
 /// <summary>
-/// The base class writes all code files in one parallel loop that stops at the first failing file, so the files that exist
-/// afterwards depend on thread timing and the project file is never written. It offers no hook around that loop, so this
-/// class writes the code files itself (same naming, worklist and output as the base class) with one isolated attempt per
-/// file: a failing file is deleted and reported after the project file is complete, every other file is written.
+/// The base class decompiles the code files in one parallel loop and writes failures into the files as error comments, so
+/// a failed type still yields a file whose content depends on where it failed. This class replaces that loop with one
+/// isolated attempt per file: a failing file is deleted and reported, every other file is written. It reproduces only the
+/// worklist for module types without a file of their own and the per-file decompile and output step (without the base
+/// class's error comments, progress reporting and partial-type companions, which this tool never uses). File names, the
+/// resource, AssemblyInfo and project file output stay with the base class. Failures from either side, including the
+/// ones the base class records in <c>Errors</c>, are reported together once the project file is complete.
 /// </summary>
 internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAssemblyResolver assemblyResolver,
     AssemblyReferenceClassifier? referenceClassifier, string publishedDirectory, IDebugInfoProvider? debugInfoProvider = null)
@@ -26,7 +29,7 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
     private readonly ConcurrentBag<DecompilerException> failures = [];
     private CancellationToken cancellationToken;
 
-    /// <summary>Writes the project; throws an <see cref="AggregateException"/> naming every failed file after everything else is on disk.</summary>
+    /// <summary>Writes the project; throws an <see cref="AggregateException"/> naming every failure after everything else is on disk.</summary>
     internal void Decompile(MetadataFile module, string targetDirectory, CancellationToken token)
     {
         cancellationToken = token;
@@ -34,13 +37,15 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
         {
             DecompileProject(module, targetDirectory, token);
         }
-        catch (Exception ex) when (FailurePolicy.IsRecoverable(ex) && !failures.IsEmpty)
+        catch (Exception ex) when (FailurePolicy.IsRecoverable(ex) && HasFailures)
         {
             throw new AggregateException(OrderedFailures().Append(ex));
         }
 
-        if (!failures.IsEmpty) throw new AggregateException(OrderedFailures());
+        if (HasFailures) throw new AggregateException(OrderedFailures());
     }
+
+    private bool HasFailures => !failures.IsEmpty || Errors.Count > 0;
 
     // The project file writer, which runs right after this hook, computes HintPath values relative to TargetDirectory.
     // They must be relative to the published child, not to the staging directory the files are written into.
@@ -57,14 +62,13 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
     protected override IEnumerable<ProjectItemInfo> WriteResourceFilesInProject(MetadataFile module)
     {
         var resources = base.WriteResourceFilesInProject(module).ToList();
-        var partialTypes = resources.SelectMany(item => item.PartialTypes ?? []).ToList();
-        return WriteCodeFiles(module, partialTypes).Concat(resources);
+        return WriteCodeFiles(module).Concat(resources);
     }
 
     private IEnumerable<Exception> OrderedFailures() =>
-        failures.OrderBy(failure => failure.Message, StringComparer.OrdinalIgnoreCase);
+        failures.Concat(Errors).OrderBy(failure => failure.Message, StringComparer.OrdinalIgnoreCase);
 
-    private List<ProjectItemInfo> WriteCodeFiles(MetadataFile module, List<PartialTypeInfo> partialTypes)
+    private List<ProjectItemInfo> WriteCodeFiles(MetadataFile module)
     {
         var typeSystem = new DecompilerTypeSystem(module, AssemblyResolver, Settings);
         var directories = new HashSet<string>();
@@ -82,7 +86,7 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
                 new ParallelOptions { MaxDegreeOfParallelism = MaxDegreeOfParallelism, CancellationToken = cancellationToken },
                 file =>
                 {
-                    if (TryWriteFile(module, typeSystem, partialTypes, file, processed, pending)) succeeded.Add(file.Key);
+                    if (TryWriteFile(module, typeSystem, file, processed, pending)) succeeded.Add(file.Key);
                 });
             written.AddRange(succeeded.Order(StringComparer.Ordinal).Select(key => new ProjectItemInfo("Compile", key)));
             files = GroupByFile(module, directories, pending);
@@ -100,16 +104,13 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
     {
         var metadata = module.Metadata;
         var definition = metadata.GetTypeDefinition(handle);
-        var fileName = CleanUpFileName(metadata.GetString(definition.Name), ".cs");
-        var @namespace = metadata.GetString(definition.Namespace);
-        if (string.IsNullOrEmpty(@namespace)) return fileName;
-
-        var directory = Settings.UseNestedDirectoriesForNamespaces ? CleanUpPath(@namespace) : CleanUpDirectoryName(@namespace);
-        if (directories.Add(directory)) CreateDirectory(Path.Combine(TargetDirectory, directory));
-        return Path.Combine(directory, fileName);
+        var fileName = GetFileNameForType(metadata.GetString(definition.Namespace), metadata.GetString(definition.Name), ".cs");
+        var directory = Path.GetDirectoryName(fileName);
+        if (!string.IsNullOrEmpty(directory) && directories.Add(directory)) CreateDirectory(Path.Combine(TargetDirectory, directory));
+        return fileName;
     }
 
-    private bool TryWriteFile(MetadataFile module, DecompilerTypeSystem typeSystem, List<PartialTypeInfo> partialTypes,
+    private bool TryWriteFile(MetadataFile module, DecompilerTypeSystem typeSystem,
         IGrouping<string, TypeDefinitionHandle> file, HashSet<TypeDefinitionHandle> processed, HashSet<TypeDefinitionHandle> pending)
     {
         var path = Path.Combine(TargetDirectory, file.Key);
@@ -118,7 +119,6 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
             using (var writer = CreateFile(path))
             {
                 var decompiler = CreateDecompiler(typeSystem);
-                foreach (var partialType in partialTypes) decompiler.AddPartialTypeDefinition(partialType);
                 decompiler.CancellationToken = cancellationToken;
                 var syntaxTree = decompiler.DecompileTypes(file.ToArray());
                 CollectReferencedTypes(syntaxTree, typeSystem, processed, pending);
@@ -130,7 +130,7 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
         catch (Exception ex) when (FailurePolicy.IsRecoverable(ex))
         {
             File.Delete(path);
-            failures.Add(new DecompilerException(module, $"Error decompiling for '{file.Key}'", ex));
+            failures.Add(new DecompilerException(module, $"Error decompiling for '{file.Key.Replace('\\', '/')}'", ex));
             return false;
         }
     }
