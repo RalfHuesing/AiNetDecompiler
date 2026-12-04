@@ -166,11 +166,10 @@ public sealed class ExportRunnerTests
         Assert.False(File.Exists(Path.Combine(plan.Assemblies[0].ChildPath, "diagnostics.json")));
         var readme = await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "README.md"));
         Assert.Contains("assemblies.json", readme, StringComparison.Ordinal);
-        Assert.Contains("confirm catalog membership", readme, StringComparison.Ordinal);
         Assert.Contains("rg --files -g '*.cs'", readme, StringComparison.Ordinal);
         Assert.Contains("INPUT FAILURE", readme, StringComparison.Ordinal);
-        Assert.Contains("Select-Object -First", readme, StringComparison.Ordinal);
-        Assert.Contains("Type names alone do not prove table names", readme, StringComparison.Ordinal);
+        Assert.Contains("--doc guide", readme, StringComparison.Ordinal);
+        Assert.True(readme.Split('\n').Length < 25, "The README stays a short navigation aid.");
     }
 
     [Fact]

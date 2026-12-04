@@ -96,7 +96,7 @@ if ($manifest.diagnosticsPath) {
 
 Check `completionState` (`complete` or `partial`), identity, source provenance, and relevant diagnostics before relying on the files. `complete` describes export completion; reconstructed projects are not guaranteed to compile. Dependency paths in manifests and detail files describe planned exports: confirm a catalog row before following one. Temporary stages are not published children.
 
-Use the generated root `README.md` for navigation commands. Start with filenames or likely class names, narrow to a catalog child, then read the relevant source. `namespace-map.md` and `symbol-map.md` map class names to source paths. They index recognizable syntax, including partial source, rather than proving successful symbol binding. See the format reference below for their scope.
+The generated root `README.md` is a short map with navigation commands and a pointer to this guide. Start with filenames or likely class names, narrow to a catalog child, then read the relevant source. `namespace-map.md` and `symbol-map.md` map class names to source paths. They index recognizable syntax, including partial source, rather than proving successful symbol binding. See the format reference below for their scope.
 
 ## Errors, streams, and exit codes
 
@@ -186,7 +186,9 @@ Decompilation uses a bounded number of workers across available processors. Resu
 
 The root README, catalog, class maps, and file listings are the navigation aids; there are no per-folder maps. For a domain question, follow references to the actual implementation or mapping before drawing a conclusion from a class name. Group directory names are packaging hints only and do not prove a vendor, product, or domain classification.
 
-There is no root `last-run.json`. Each published child's schema-v2 `export-manifest.json` is a small summary containing source path, assembly identity and hash, output and project paths, completion state, counts, and relative paths to detail files. `source-files.json` holds generated C# paths. `dependencies.json` holds resolved and filtered references when present. `diagnostics.json` holds closure and decompilation diagnostics when present. The large arrays are not repeated in the manifest. File-specific decompilation diagnostics use `/`-separated paths relative to that child, so identically named files can be distinguished. A `partial` child may still contain usable files; inspect diagnostics only for files or limitations relevant to the question.
+Each published child's schema-v2 `export-manifest.json` is a small summary containing source path, assembly identity and hash, output and project paths, completion state, counts, and relative paths to detail files. `source-files.json` holds generated C# paths. `dependencies.json` holds resolved and filtered references when present. `diagnostics.json` holds closure and decompilation diagnostics when present. The large arrays are not repeated in the manifest. File-specific decompilation diagnostics use `/`-separated paths relative to that child, so identically named files can be distinguished. A `partial` child may still contain usable files; inspect diagnostics only for files or limitations relevant to the question.
+
+Path separators differ by artifact. `childRelativePath` (catalog rows, manifests, dependency details), `projectPath` and the `source-files.json` entries use `\`, relative to the dump root or the child. Class maps and file-specific decompilation diagnostics use `/`. Normalize separators before comparing paths from different artifacts.
 
 ### Class map format
 
