@@ -21,7 +21,7 @@ Successor of `C:\Daten\Entwicklung\Ralf\AiNetCodeNavigator` (read-only source fo
 - `src/AiNetCodeNavigator.AssemblyExport/*` -> `src/AiNetDecompiler/` (CLI, planning, runner, ownership, layout, class maps)
 - Transitive closure of `src/AiNetCodeNavigator.Core/Assemblies/*` actually used by the exporter (project exporter, export reference resolver, reference resolver, GAC/framework candidate sources, image reader, required models/common helpers) -> `src/AiNetDecompiler/Decompilation/` (or cohesive subfolders). Drop everything else.
 - Tests: `tests/*/Assemblies/{AssemblyFrameworkReferenceTests,AssemblyGacReferenceTests,DumpClassMapsTests,ExportCommandLineTests,ExportDumpOwnershipTests,ExportPlanningTests,ExportRunnerTests}.cs` -> `tests/AiNetDecompiler.Tests`; `AssemblyExportExecutableTests.cs` -> `tests/AiNetDecompiler.IntegrationTests`; needed TestKit helpers inlined; `RepositoryRulesTests` adapted.
-- Repo config: `Directory.Build.props` (drop MSBuild-locator refs if unused), `Directory.Packages.props` (only used packages), `global.json`, `.editorconfig`, `.gitattributes`, `.gitignore`, `.runsettings`, `AiNetDecompiler.slnx`.
+- Repo config: `Directory.Build.props` (drop MSBuild-locator refs if unused), `Directory.Packages.props` (only used packages), `global.json`, `.editorconfig`, `.gitattributes`, `.gitignore`, `AiNetDecompiler.slnx`.
 - Scripts: `build.ps1`, `gate-common.ps1`, `test*.ps1`, `export-assembly-smoke.ps1` -> `smoke.ps1`, `deploy.ps1`, `release.ps1`; workflow `release.yml`.
 
 ## Review policy
