@@ -5,14 +5,15 @@
 
 .DESCRIPTION
     Default (tag release):
-    1. Requires a clean working tree on -Branch and pushes pending local commits.
-    2. Version = <Version> of src/AiNetDecompiler/AiNetDecompiler.csproj; patch +1 when its tag already exists, or -Version.
+    1. Requires a clean working tree on -Branch, not behind origin.
+    2. Version = <Version> of src/AiNetDecompiler/AiNetDecompiler.csproj; patch +1 when its tag already exists, or -Version (not lower than current).
     3. Gates: build.ps1, test.ps1, smoke.ps1 -Configuration Release.
-    4. Commits the version change, pushes the branch and the tag vX.Y.Z.
+    4. Pushes pending local commits, commits the version change, pushes the branch and the tag vX.Y.Z.
+       On failure before the branch push the local bump is undone.
     5. .github/workflows/release.yml runs this script with -PackageOnly and attaches the archive.
 
     -PackageOnly: gates, then publish (see Invoke-PublishDecompiler in gate-common.ps1) and archive
-    artifacts/AiNetDecompiler-<version>-win-x64.zip (exe, runtime files, README.md, LICENSE).
+    artifacts/AiNetDecompiler-<version>-win-x64.zip (exe, runtime files, packaging/README.md as README.md, LICENSE).
     Touches no git state. Fails if the exe does not report the csproj version.
 
     -DryRun: prints the plan; no gates, no file changes, no commit, push or tag.
@@ -55,7 +56,6 @@ function Get-ProjectVersion([string]$ProjectPath) {
 
 function Invoke-Git([string]$Description, [scriptblock]$Action) {
     Write-Host "[INFO] $Description" -ForegroundColor Cyan
-    if ($DryRun) { Write-Host '       (DryRun)' -ForegroundColor DarkGray; return }
     & $Action
     if ($LASTEXITCODE -ne 0) { throw "Git command failed: $Description" }
 }
@@ -68,6 +68,7 @@ function Assert-CleanWorkingTree {
     }
 }
 
+# Returns the number of local commits not yet on origin; pushing them is left to the caller (after the gates).
 function Sync-Branch([string]$TargetBranch) {
     $current = (git branch --show-current).Trim()
     if ($current -ne $TargetBranch) { throw "Current branch is '$current'; releases are only allowed on '$TargetBranch'." }
@@ -75,8 +76,25 @@ function Sync-Branch([string]$TargetBranch) {
     if ($LASTEXITCODE -ne 0) { throw "git fetch origin $TargetBranch failed." }
     $behind = [int](git rev-list --count "HEAD..origin/$TargetBranch")
     if ($behind -gt 0) { throw "Local '$TargetBranch' is $behind commit(s) behind origin. Pull or rebase first." }
-    $ahead = [int](git rev-list --count "origin/$TargetBranch..HEAD")
-    if ($ahead -gt 0) { Invoke-Git "git push origin $TargetBranch ($ahead pending commit(s))" { git push origin $TargetBranch } }
+    return [int](git rev-list --count "origin/$TargetBranch..HEAD")
+}
+
+function Test-TagExists([string]$Tag) {
+    if (git tag --list $Tag) { return $true }
+    $remote = git ls-remote --tags origin "refs/tags/$Tag"
+    if ($LASTEXITCODE -ne 0) { throw "git ls-remote for tag $Tag failed; cannot verify the tag is free." }
+    return [bool]$remote
+}
+
+# Undoes the local bump after a failure; a pushed branch or tag is left in place and reported.
+function Restore-AfterFailedRelease([string]$StartHead, [string]$TagName, [bool]$BranchPushed) {
+    if ($BranchPushed) {
+        Write-Host "[WARN] Branch was pushed but tag $TagName was not. Recover: git tag $TagName (if missing), then git push origin $TagName" -ForegroundColor Yellow
+        return
+    }
+    if (git tag --list $TagName) { git tag -d $TagName | Out-Null }
+    git reset --hard $StartHead | Out-Null
+    Write-Host "[WARN] Release failed; local bump undone (reset to $StartHead)." -ForegroundColor Yellow
 }
 
 function Invoke-ReleaseGates {
@@ -103,9 +121,8 @@ function New-ReleaseArchive([string]$RepoRoot, [version]$ExpectedVersion) {
     $null = New-Item -ItemType Directory -Path $stage -Force
 
     $exe = Invoke-PublishDecompiler -RepoRoot $RepoRoot -OutputDir $stage -LogFile (Join-Path $dirs.TempDir 'release-publish.log') -Configuration Release
-    foreach ($name in @('README.md', 'LICENSE')) {
-        Copy-Item -LiteralPath (Join-Path $RepoRoot $name) -Destination $stage
-    }
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'packaging/README.md') -Destination (Join-Path $stage 'README.md')
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'LICENSE') -Destination $stage
 
     # Informational version is "<Version>+<commit>"; compare the numeric part.
     $reported = Invoke-BoundedProcess -FileName $exe -Arguments @('--version') -TimeoutSeconds 60
@@ -128,9 +145,17 @@ function Wait-ReleaseWorkflow([string]$TagName, [int]$TimeoutMinutes = 30) {
         return
     }
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+    $maxFailures = 5
+    $failures = 0
     while ((Get-Date) -lt $deadline) {
-        $run = gh run list --workflow release.yml --limit 5 --json databaseId,headBranch,status,conclusion,url |
-            ConvertFrom-Json | Where-Object { $_.headBranch -eq $TagName } | Select-Object -First 1
+        $json = gh run list --workflow release.yml --limit 5 --json databaseId,headBranch,status,conclusion,url
+        if ($LASTEXITCODE -ne 0) {
+            if (++$failures -ge $maxFailures) { throw "gh run list failed $failures times in a row; check the workflow manually." }
+            Start-Sleep -Seconds 15
+            continue
+        }
+        $failures = 0
+        $run = $json | ConvertFrom-Json | Where-Object { $_.headBranch -eq $TagName } | Select-Object -First 1
         if ($run -and $run.status -eq 'completed') {
             if ($run.conclusion -ne 'success') { throw "Release workflow failed: $($run.url)" }
             Write-Host "[OK] Release workflow succeeded: $($run.url)" -ForegroundColor Green
@@ -156,35 +181,51 @@ try {
     }
 
     Assert-CleanWorkingTree
-    Sync-Branch $Branch
+    $pending = Sync-Branch $Branch
 
-    $newVersion = if ($Version) { [version]$Version }
-    elseif (-not (git tag --list "v$currentVersion") -and -not (git ls-remote --tags origin "refs/tags/v$currentVersion")) { $currentVersion }
-    else { [version]"$($currentVersion.Major).$($currentVersion.Minor).$($currentVersion.Build + 1)" }
+    if ($Version) {
+        $newVersion = [version]$Version
+        if ($newVersion -lt $currentVersion) { throw "-Version $newVersion is lower than the current project version $currentVersion." }
+    }
+    elseif (-not (Test-TagExists "v$currentVersion")) { $newVersion = $currentVersion }
+    else { $newVersion = [version]"$($currentVersion.Major).$($currentVersion.Minor).$($currentVersion.Build + 1)" }
     $tagName = "v$newVersion"
-    if (git tag --list $tagName) { throw "Tag $tagName already exists locally." }
-    if (git ls-remote --tags origin "refs/tags/$tagName") { throw "Tag $tagName already exists on origin." }
+    if (Test-TagExists $tagName) { throw "Tag $tagName already exists (locally or on origin)." }
 
     Write-Host "AiNetDecompiler release: $currentVersion -> $newVersion (tag $tagName, branch $Branch, DryRun=$DryRun)" -ForegroundColor White
 
-    if (-not $DryRun) {
-        Invoke-ReleaseGates
-        Assert-CleanWorkingTree
+    if ($DryRun) {
+        Write-Host '[INFO] Plan: run gates (build, tests, smoke).' -ForegroundColor Cyan
+        if ($pending -gt 0) { Write-Host "[INFO] Plan: git push origin $Branch ($pending pending commit(s))." -ForegroundColor Cyan }
+        if ($newVersion -ne $currentVersion) { Write-Host "[INFO] Plan: set <Version> to $newVersion in $projectRelativePath and commit it." -ForegroundColor Cyan }
+        Write-Host "[INFO] Plan: git push origin $Branch; git tag $tagName; git push origin $tagName." -ForegroundColor Cyan
+        Write-Host '[OK] DryRun finished; nothing changed.' -ForegroundColor Green
+        return
+    }
+
+    Invoke-ReleaseGates
+    Assert-CleanWorkingTree
+    if ($pending -gt 0) { Invoke-Git "git push origin $Branch ($pending pending commit(s))" { git push origin $Branch } }
+
+    $startHead = (git rev-parse HEAD).Trim()
+    $branchPushed = $false
+    try {
         if ($newVersion -ne $currentVersion) {
             $content = Get-Content -LiteralPath $projectPath -Raw
             Set-Content -LiteralPath $projectPath -Value ([regex]::Replace($content, $versionPattern, $newVersion.ToString(), 1)) -NoNewline -Encoding utf8
+            Invoke-Git "git add $projectRelativePath" { git add -- $projectRelativePath }
+            Invoke-Git "git commit (chore(release): version $newVersion)" { git commit -m "chore(release): version $newVersion" }
         }
+        Invoke-Git "git push origin $Branch" { git push origin $Branch }
+        $branchPushed = $true
+        Invoke-Git "git tag $tagName" { git tag $tagName }
+        Invoke-Git "git push origin $tagName" { git push origin $tagName }
+    }
+    catch {
+        Restore-AfterFailedRelease -StartHead $startHead -TagName $tagName -BranchPushed $branchPushed
+        throw
     }
 
-    if ($newVersion -ne $currentVersion) {
-        Invoke-Git "git add $projectRelativePath" { git add -- $projectRelativePath }
-        Invoke-Git "git commit (chore(release): version $newVersion)" { git commit -m "chore(release): version $newVersion" }
-    }
-    Invoke-Git "git push origin $Branch" { git push origin $Branch }
-    Invoke-Git "git tag $tagName" { git tag $tagName }
-    Invoke-Git "git push origin $tagName" { git push origin $tagName }
-
-    if ($DryRun) { Write-Host '[OK] DryRun finished; nothing changed.' -ForegroundColor Green; return }
     Wait-ReleaseWorkflow -TagName $tagName
     Write-Host "[OK] Release $tagName triggered." -ForegroundColor Green
 }

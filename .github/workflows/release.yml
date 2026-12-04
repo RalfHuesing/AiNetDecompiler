@@ -11,10 +11,19 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main
+        shell: pwsh
+        run: |
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
+          if ($LASTEXITCODE -ne 0) { throw "Tagged commit $env:GITHUB_SHA is not on origin/main." }
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -44,6 +53,6 @@ jobs:
             TestResults/*.trx
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: artifacts/AiNetDecompiler-*-win-x64.zip
