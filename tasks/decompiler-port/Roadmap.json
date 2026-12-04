@@ -14,13 +14,13 @@
       "id": "P2",
       "title": "Repo config and solution: props, global.json, editorconfig, gitignore, slnx",
       "owner": "sonnet-high",
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "P3",
       "title": "Port exporter + decompiler closure into src/AiNetDecompiler with renames; build green",
       "owner": "sonnet-high",
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "P4",

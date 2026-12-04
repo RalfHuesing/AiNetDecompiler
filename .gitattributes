@@ -1,0 +1,2 @@
+# Source files use LF; raw-string literals and generated dump text depend on it.
+* text=auto eol=lf
