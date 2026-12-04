@@ -60,8 +60,6 @@ public sealed class DumpClassMapsTests
         var a = AssemblyTestHelper.EmitAssembly(temp, "A.Library", "public class A { }");
         var b = AssemblyTestHelper.EmitAssembly(temp, "B.Library", "public class B { }");
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [a, b]));
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
         var failB = false;
         async Task<AssemblyProjectExportResult> Export(PlannedAssembly item, string stage, CancellationToken token)
         {
@@ -70,14 +68,14 @@ public sealed class DumpClassMapsTests
             await File.WriteAllTextAsync(Path.Combine(stage, "types.cs"), "namespace Shared; public class C { }", token);
             return new(true, "types.csproj", ["types.cs"], item.ContentHash, "test", []);
         }
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: Export));
+        await ExportRunnerHarness.RunAsync(plan, expectedExitCode: 0, export: Export);
         var first = await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "symbol-map.md"));
         Assert.Contains("- ``Shared.C`` -> ``A/A.Library.dll/types.cs``", first, StringComparison.Ordinal);
         Assert.Contains("- ``Shared.C`` -> ``B/B.Library.dll/types.cs``", first, StringComparison.Ordinal);
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: Export));
+        await ExportRunnerHarness.RunAsync(plan, expectedExitCode: 0, export: Export);
         Assert.Equal(first, await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "symbol-map.md")));
         failB = true;
-        Assert.Equal(1, await ExportRunner.RunAsync(plan, output, errors, export: Export));
+        await ExportRunnerHarness.RunAsync(plan, expectedExitCode: 1, export: Export);
         foreach (var filename in new[] { "namespace-map.md", "symbol-map.md" })
         {
             var map = await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, filename));
@@ -104,7 +102,7 @@ public sealed class DumpClassMapsTests
             return new(true, "types.csproj", ["types.cs"], item.ContentHash, "test", []);
         }));
         Assert.True(exception is IOException or UnauthorizedAccessException, exception?.ToString());
-        Assert.Contains("\"runState\":\"running\"", await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "assemblies.json")), StringComparison.Ordinal);
+        Assert.Contains("\"runState\":\"running\"", await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, DumpNavigationArtifacts.CatalogName)), StringComparison.Ordinal);
         Assert.DoesNotContain("RUN COMPLETE", output.ToString(), StringComparison.Ordinal);
     }
 }

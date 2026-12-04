@@ -4,12 +4,15 @@ using AiNetDecompiler.Output;
 using AiNetDecompiler.Planning;
 using AiNetDecompiler.References;
 using AiNetDecompiler.Tests.Decompilation;
+using static AiNetDecompiler.Tests.Output.ExportRunnerHarness;
 
 namespace AiNetDecompiler.Tests.Output;
 
 [Trait("Category", "Component")]
 public sealed class ExportRunnerTests
 {
+    private static readonly TimeSpan PairTimeout = TimeSpan.FromSeconds(30);
+
     [Fact]
     public async Task Runner_NonfatalDecompilerExceptionFailsOnlyItsChild()
     {
@@ -21,18 +24,15 @@ public sealed class ExportRunnerTests
         var failedChild = plan.Assemblies.Single(item => item.SourcePath == failed).ChildPath;
         Directory.CreateDirectory(failedChild);
         await File.WriteAllTextAsync(Path.Combine(failedChild, "stale.cs"), "stale");
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        Assert.Equal(1, await ExportRunner.RunAsync(plan, output, errors, export: (item, stage, token) =>
+        var result = await RunAsync(plan, expectedExitCode: 1, export: (item, stage, token) =>
             item.SourcePath == failed ? Task.FromException<AssemblyProjectExportResult>(new NotSupportedException("Unsupported decompiler construct."))
-                : AssemblyProjectExporter.ExportAsync(item.SourcePath, stage, item.Identity, item.ContentHash, item.DecompilationReferences, token)));
+                : AssemblyProjectExporter.ExportAsync(item.SourcePath, stage, item.Identity, item.ContentHash, item.DecompilationReferences, token));
         Assert.False(Directory.Exists(failedChild));
         Assert.True(File.Exists(Path.Combine(plan.OutputDirectory, "_misc", "ZWorks.dll", "export-manifest.json")));
         Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
-        var log = await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "last-run.log"));
-        Assert.Contains("FAILURE", log, StringComparison.Ordinal);
-        Assert.Contains("RUN FAILED", log, StringComparison.Ordinal);
-        Assert.Contains("Unsupported decompiler construct", errors.ToString(), StringComparison.Ordinal);
+        Assert.Contains("FAILURE", result.Log, StringComparison.Ordinal);
+        Assert.Contains("RUN FAILED", result.Log, StringComparison.Ordinal);
+        Assert.Contains("Unsupported decompiler construct", result.Errors, StringComparison.Ordinal);
         using var catalog = ReadCatalog(plan);
         Assert.Equal("failed", catalog.RootElement.GetProperty("runState").GetString());
         Assert.Equal(1, catalog.RootElement.GetProperty("failed").GetInt32());
@@ -52,10 +52,8 @@ public sealed class ExportRunnerTests
         var started = 0;
         var active = 0;
         var maxActive = 0;
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
 
-        var exitCode = await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, token) =>
+        var result = await RunAsync(plan, expectedExitCode: 1, maxDegreeOfParallelism: 2, export: async (item, stage, token) =>
         {
             var current = Interlocked.Increment(ref active);
             while (true)
@@ -66,7 +64,7 @@ public sealed class ExportRunnerTests
             if (Interlocked.Increment(ref started) >= 2) pairStarted.TrySetResult();
             try
             {
-                await pairStarted.Task.WaitAsync(token);
+                await pairStarted.Task.WaitAsync(PairTimeout, token);
                 if (item.Identity.Name == "Beta") throw new NotSupportedException("Unsupported test construct.");
                 var name = item.Identity.Name;
                 await File.WriteAllTextAsync(Path.Combine(stage, name + ".csproj"), "<Project />", token);
@@ -74,15 +72,14 @@ public sealed class ExportRunnerTests
                 return new(true, name + ".csproj", [name + ".cs"], item.ContentHash, "test", []);
             }
             finally { Interlocked.Decrement(ref active); }
-        }, maxDegreeOfParallelism: 2);
+        });
 
-        Assert.Equal(1, exitCode);
         Assert.Equal(2, maxActive);
         Assert.Equal(3, started);
         Assert.True(File.Exists(Path.Combine(plan.OutputDirectory, "_misc", "Alpha.dll", "export-manifest.json")));
         Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, "_misc", "Beta.dll")));
         Assert.True(File.Exists(Path.Combine(plan.OutputDirectory, "_misc", "Gamma.dll", "export-manifest.json")));
-        Assert.Contains("Unsupported test construct", errors.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Unsupported test construct", result.Errors, StringComparison.Ordinal);
         Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
     }
 
@@ -92,16 +89,14 @@ public sealed class ExportRunnerTests
         using var temp = TestTempDirectory.Create("export-solution-bytes-");
         var source = AssemblyTestHelper.EmitAssembly(temp, "Entry", "public class Entry { }");
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]));
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
 
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, token) =>
+        await RunAsync(plan, expectedExitCode: 0, export: async (item, stage, token) =>
         {
             Directory.CreateDirectory(Path.Combine(stage, "src"));
             await File.WriteAllTextAsync(Path.Combine(stage, "src", "Entry.csproj"), "<Project />", token);
             await File.WriteAllTextAsync(Path.Combine(stage, "src", "Entry.cs"), "public class Entry { }", token);
             return new(true, "src/Entry.csproj", ["src/Entry.cs"], item.ContentHash, "test", []);
-        }));
+        });
 
         var bytes = await File.ReadAllBytesAsync(Path.Combine(plan.OutputDirectory, "_misc", "Entry.dll", "Entry.sln"));
         var text = new System.Text.UTF8Encoding(false, true).GetString(bytes);
@@ -119,8 +114,6 @@ public sealed class ExportRunnerTests
         using var temp = TestTempDirectory.Create("export-short-log-");
         var source = AssemblyTestHelper.EmitAssembly(temp, "Entry", "public class Entry { }");
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]));
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
         async Task<AssemblyProjectExportResult> Export(PlannedAssembly item, string stage, CancellationToken token)
         {
             await File.WriteAllTextAsync(Path.Combine(stage, "Entry.csproj"), "<Project />", token);
@@ -128,26 +121,23 @@ public sealed class ExportRunnerTests
             return new(true, "Entry.csproj", ["Entry.cs"], item.ContentHash, "test", []);
         }
 
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: Export));
+        await RunAsync(plan, expectedExitCode: 0, export: Export);
         using var firstCatalog = ReadCatalog(plan);
         var firstRunId = firstCatalog.RootElement.GetProperty("runId").GetString();
         var stale = Path.Combine(plan.OutputDirectory, "stale.txt");
         await File.WriteAllTextAsync(stale, "old content");
-        output.GetStringBuilder().Clear();
-        errors.GetStringBuilder().Clear();
 
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: Export));
+        var result = await RunAsync(plan, expectedExitCode: 0, export: Export);
 
         Assert.False(File.Exists(stale));
         Assert.True(File.Exists(Path.Combine(plan.OutputDirectory, DumpOwnership.MarkerName)));
         Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
-        var logLines = (await File.ReadAllLinesAsync(Path.Combine(plan.OutputDirectory, "last-run.log")))
-            .Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
+        var logLines = result.Log.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(4, logLines.Length);
         Assert.StartsWith("RUN START", logLines[0], StringComparison.Ordinal);
         Assert.EndsWith("RUN COMPLETE exported=1 partial=0 failed=0", logLines[^1], StringComparison.Ordinal);
-        Assert.Equal(output.ToString(), string.Join(Environment.NewLine, logLines) + Environment.NewLine);
-        Assert.Empty(errors.ToString());
+        Assert.Equal(result.Output, string.Join(Environment.NewLine, logLines) + Environment.NewLine);
+        Assert.Empty(result.Errors);
         using var catalog = ReadCatalog(plan);
         Assert.NotEqual(firstRunId, catalog.RootElement.GetProperty("runId").GetString());
         Assert.Equal("complete", catalog.RootElement.GetProperty("runState").GetString());
@@ -184,10 +174,8 @@ public sealed class ExportRunnerTests
         new DumpOwnership(plan.OutputDirectory).Reset();
         await File.WriteAllTextAsync(Path.Combine(outputDirectory, "Blocked.dll"), "old content");
         plan = ExportPlanner.Create(plan.Arguments);
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
 
-        var exitCode = await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, _) =>
+        var result = await RunAsync(plan, expectedExitCode: 1, export: async (item, stage, _) =>
         {
             var name = item.Identity.Name;
             await File.WriteAllTextAsync(Path.Combine(stage, name + ".csproj"), "<Project />");
@@ -195,10 +183,9 @@ public sealed class ExportRunnerTests
             return new(true, name + ".csproj", [name + ".cs"], item.ContentHash, "test", []);
         });
 
-        Assert.Equal(1, exitCode);
         Assert.True(File.Exists(Path.Combine(outputDirectory, "_misc", "Usable.dll", "export-manifest.json")));
         Assert.True(File.Exists(Path.Combine(outputDirectory, "_misc", "Blocked.dll", "export-manifest.json")));
-        Assert.Contains(missingSource, errors.ToString(), StringComparison.Ordinal);
+        Assert.Contains(missingSource, result.Errors, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -221,10 +208,8 @@ public sealed class ExportRunnerTests
         }
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [root]), Resolve);
         var exported = new System.Collections.Concurrent.ConcurrentBag<string>();
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
 
-        var exitCode = await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, _) =>
+        var result = await RunAsync(plan, expectedExitCode: 1, export: async (item, stage, _) =>
         {
             exported.Add(item.SourcePath);
             var name = item.Identity.Name;
@@ -233,7 +218,6 @@ public sealed class ExportRunnerTests
             return new(true, name + ".csproj", [name + ".cs"], item.ContentHash, "test", []);
         });
 
-        Assert.Equal(1, exitCode);
         Assert.Contains(root, exported);
         Assert.Contains(dependency, exported);
         using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "_misc", "PartialRoot.dll", "export-manifest.json")));
@@ -241,7 +225,7 @@ public sealed class ExportRunnerTests
         using var diagnosticsDetail = ReadDetail(plan.Assemblies.Single(item => item.SourcePath == root).ChildPath, manifest, "diagnosticsPath");
         Assert.Contains("reference-limit", diagnosticsDetail.RootElement.GetProperty("referenceClosure").EnumerateArray()
             .Select(item => item.GetProperty("code").GetString()));
-        Assert.Contains("RUN FAILED", await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "last-run.log")), StringComparison.Ordinal);
+        Assert.Contains("RUN FAILED", result.Log, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -261,17 +245,15 @@ public sealed class ExportRunnerTests
         }
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [first, second]), Resolve);
         var exported = new System.Collections.Concurrent.ConcurrentBag<string>();
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
 
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, _) =>
+        await RunAsync(plan, expectedExitCode: 0, export: async (item, stage, _) =>
         {
             exported.Add(item.SourcePath);
             var name = item.Identity.Name;
             await File.WriteAllTextAsync(Path.Combine(stage, name + ".csproj"), "<Project />");
             await File.WriteAllTextAsync(Path.Combine(stage, name + ".cs"), "public class Exported { }");
             return new(true, name + ".csproj", [name + ".cs"], item.ContentHash, "test", []);
-        }));
+        });
 
         Assert.Equal(3, exported.Count);
         Assert.Single(exported.Where(path => path == shared));
@@ -306,15 +288,13 @@ public sealed class ExportRunnerTests
         var dependencyItem = plan.Assemblies.Single(item => item.SourcePath == dependency);
         Assert.Equal(Path.GetDirectoryName(rootItem.ChildRelativePath), Path.GetDirectoryName(dependencyItem.ChildRelativePath));
         Assert.NotEqual("Vendor", Path.GetDirectoryName(rootItem.ChildRelativePath));
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, token) =>
+        await RunAsync(plan, expectedExitCode: 0, export: async (item, stage, token) =>
         {
             var project = item.Identity.Name + ".csproj";
             await File.WriteAllTextAsync(Path.Combine(stage, project), "<Project />", token);
             await File.WriteAllTextAsync(Path.Combine(stage, "Source.cs"), "public class Source { }", token);
             return new(true, project, ["Source.cs"], item.ContentHash, "test", []);
-        }));
+        });
 
         using var catalog = ReadCatalog(plan);
         var catalogPaths = catalog.RootElement.GetProperty("rows").EnumerateArray()
@@ -335,15 +315,13 @@ public sealed class ExportRunnerTests
         using var temp = TestTempDirectory.Create("export-partial-output-");
         var source = AssemblyTestHelper.EmitAssembly(temp, "Partial", "public class Partial { }");
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]));
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
         var diagnostics = new[]
         {
             new AssemblyDiagnostic("syntax-warning", "Broken.cs contains CS1525.", true),
             new AssemblyDiagnostic("empty-source-warning", "Empty.cs is empty.", false),
         };
 
-        var exitCode = await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, _) =>
+        var result = await RunAsync(plan, expectedExitCode: 0, export: async (item, stage, _) =>
         {
             await File.WriteAllTextAsync(Path.Combine(stage, "Partial.csproj"), "<Project />");
             await File.WriteAllTextAsync(Path.Combine(stage, "Broken.cs"), "public class Broken { void M() { ref } }");
@@ -352,7 +330,6 @@ public sealed class ExportRunnerTests
         });
 
         var child = Path.Combine(plan.OutputDirectory, "_misc", "Partial.dll");
-        Assert.Equal(0, exitCode);
         Assert.True(File.Exists(Path.Combine(child, "Broken.cs")));
         Assert.True(File.Exists(Path.Combine(child, "Empty.cs")));
         using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(child, "export-manifest.json")));
@@ -362,7 +339,7 @@ public sealed class ExportRunnerTests
         Assert.Equal(2, diagnosticsDetail.RootElement.GetProperty("decompilation").GetArrayLength());
         Assert.Contains(diagnosticsDetail.RootElement.GetProperty("decompilation")
             .EnumerateArray(), item => item.GetProperty("message").GetString()!.Contains("CS1525", StringComparison.Ordinal));
-        Assert.Empty(errors.ToString());
+        Assert.Empty(result.Errors);
         using var catalog = ReadCatalog(plan);
         Assert.Equal("complete", catalog.RootElement.GetProperty("runState").GetString());
         Assert.Equal(1, catalog.RootElement.GetProperty("partial").GetInt32());
@@ -377,15 +354,13 @@ public sealed class ExportRunnerTests
         using var temp = TestTempDirectory.Create("export-metadata-collision-");
         var source = AssemblyTestHelper.EmitAssembly(temp, "Root", "public class Root { }");
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]));
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        Assert.Equal(1, await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, token) =>
+        await RunAsync(plan, expectedExitCode: 1, export: async (item, stage, token) =>
         {
             await File.WriteAllTextAsync(Path.Combine(stage, "Root.csproj"), "<Project />", token);
             await File.WriteAllTextAsync(Path.Combine(stage, "Root.cs"), "public class Root { }", token);
             await File.WriteAllTextAsync(Path.Combine(stage, reservedName), "untrusted generated resource", token);
             return new(true, "Root.csproj", ["Root.cs"], item.ContentHash, "test", []);
-        }));
+        });
         Assert.False(Directory.Exists(plan.Assemblies[0].ChildPath));
         using var catalog = ReadCatalog(plan);
         Assert.Empty(catalog.RootElement.GetProperty("rows").EnumerateArray());
@@ -399,14 +374,12 @@ public sealed class ExportRunnerTests
         AssemblyReferenceClosure Resolve(string _, Func<AssemblyReferenceEdge, bool> __)
             => new(new("Root", "1.0.0.0", "neutral", ""), [], [], true);
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]), Resolve);
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, token) =>
+        await RunAsync(plan, expectedExitCode: 0, export: async (item, stage, token) =>
         {
             await File.WriteAllTextAsync(Path.Combine(stage, "Root.csproj"), "<Project />", token);
             await File.WriteAllTextAsync(Path.Combine(stage, "Root.cs"), "public class Root { }", token);
             return new(true, "Root.csproj", ["Root.cs"], item.ContentHash, "test", []);
-        }));
+        });
         var child = plan.Assemblies[0].ChildPath;
         using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(child, "export-manifest.json")));
         Assert.Equal(JsonValueKind.Null, manifest.RootElement.GetProperty("dependenciesPath").ValueKind);
@@ -428,16 +401,14 @@ public sealed class ExportRunnerTests
         using var temp = TestTempDirectory.Create("export-invalid-source-");
         var source = AssemblyTestHelper.EmitAssembly(temp, "Root", "public class Root { }");
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]));
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        Assert.Equal(1, await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, _) =>
+        await RunAsync(plan, expectedExitCode: 1, export: async (item, stage, _) =>
         {
             await File.WriteAllTextAsync(Path.Combine(stage, "Root.csproj"), "<Project />");
             await File.WriteAllTextAsync(Path.GetFullPath(Path.Combine(stage, "../outside.cs")), "public class Outside { }");
             if (relativeSource == "absolute") relativeSource = Path.GetFullPath(Path.Combine(stage, "../outside.cs"));
             Directory.CreateDirectory(Path.Combine(stage, "folder.cs"));
             return new(true, "Root.csproj", [relativeSource], item.ContentHash, "test", []);
-        }));
+        });
         Assert.False(Directory.Exists(plan.Assemblies[0].ChildPath));
         Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
         using var catalog = ReadCatalog(plan);
@@ -462,9 +433,7 @@ public sealed class ExportRunnerTests
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [root]), Resolve);
         var rootHash = await File.ReadAllBytesAsync(root);
         var dependencyHash = await File.ReadAllBytesAsync(installed);
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors));
+        await RunAsync(plan, expectedExitCode: 0);
         var rootChild = Path.Combine(plan.OutputDirectory, "_misc", "VendorRoot.dll");
         var dependencyChild = Path.Combine(plan.OutputDirectory, "_misc", "VendorGac.dll");
         Assert.NotEmpty(Directory.GetFiles(dependencyChild, "*.cs", SearchOption.AllDirectories));
@@ -491,13 +460,11 @@ public sealed class ExportRunnerTests
         await File.WriteAllTextAsync(Path.Combine(oldChild, "stale.cs"), "stale");
         // Same identity, changed bytes: an identity-only preflight-to-use check would miss this.
         AssemblyTestHelper.EmitAssembly(temp, "AFails", "public class After { }");
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        Assert.Equal(1, await ExportRunner.RunAsync(plan, output, errors));
+        var result = await RunAsync(plan, expectedExitCode: 1);
         Assert.False(Directory.Exists(oldChild));
         Assert.True(File.Exists(Path.Combine(plan.OutputDirectory, "_misc", "ZWorks.dll", "export-manifest.json")));
         Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
-        Assert.Contains("Source content changed", errors.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Source content changed", result.Errors, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -508,9 +475,7 @@ public sealed class ExportRunnerTests
         var root = AssemblyTestHelper.EmitAssembly(temp, "PartialRoot", "public class Root : Base { }", dependency);
         File.Delete(dependency);
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [root]));
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors));
+        await RunAsync(plan, expectedExitCode: 0);
         using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "_misc", "PartialRoot.dll", "export-manifest.json")));
         Assert.Equal("partial", manifest.RootElement.GetProperty("completionState").GetString());
         using var dependenciesDetail = ReadDetail(plan.Assemblies.Single(item => item.SourcePath == root).ChildPath, manifest, "dependenciesPath");
@@ -527,16 +492,14 @@ public sealed class ExportRunnerTests
         var root = AssemblyTestHelper.EmitAssembly(temp, "Root", "public class Root { }");
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [root]));
         using var cancellation = new CancellationTokenSource();
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        Assert.Equal(1, await ExportRunner.RunAsync(plan, output, errors, cancellation.Token, async (_, _, token) =>
+        var result = await RunAsync(plan, expectedExitCode: 1, cancellationToken: cancellation.Token, export: async (_, _, token) =>
         {
             await cancellation.CancelAsync();
             return await Task.FromCanceled<AssemblyProjectExportResult>(token);
-        }));
+        });
         Assert.False(Directory.Exists(plan.Assemblies[0].ChildPath));
         Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
-        Assert.Contains("INTERRUPTED", await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "last-run.log")), StringComparison.Ordinal);
+        Assert.Contains("INTERRUPTED", result.Log, StringComparison.Ordinal);
         using var catalog = ReadCatalog(plan);
         Assert.Equal("interrupted", catalog.RootElement.GetProperty("runState").GetString());
         Assert.Empty(catalog.RootElement.GetProperty("rows").EnumerateArray());
@@ -552,9 +515,7 @@ public sealed class ExportRunnerTests
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [first, second]));
         // Force a plan order different from catalog order.
         plan = plan with { Assemblies = plan.Assemblies.OrderByDescending(item => item.ChildRelativePath, StringComparer.Ordinal).ToArray() };
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, token) =>
+        await RunAsync(plan, expectedExitCode: 0, export: async (item, stage, token) =>
         {
             using var runningCatalog = ReadCatalog(plan);
             Assert.Equal("running", runningCatalog.RootElement.GetProperty("runState").GetString());
@@ -563,7 +524,7 @@ public sealed class ExportRunnerTests
             await File.WriteAllTextAsync(Path.Combine(stage, "Library.csproj"), "<Project />", token);
             await File.WriteAllTextAsync(Path.Combine(stage, "Library.cs"), "public class Library { }", token);
             return new(true, "Library.csproj", ["Library.cs"], item.ContentHash, "test", []);
-        }));
+        });
         using var catalog = ReadCatalog(plan);
         Assert.Equal(["name", "version", "culture", "publicKeyToken", "childRelativePath", "completionState"],
             catalog.RootElement.GetProperty("columns").EnumerateArray().Select(value => value.GetString()!).ToArray());
@@ -579,11 +540,11 @@ public sealed class ExportRunnerTests
             Assert.Equal("complete", row[5].GetString());
             Assert.Equal(6, row.GetArrayLength());
         }
-        Assert.False(File.Exists(Path.Combine(plan.OutputDirectory, ".assemblies.json.tmp")));
+        Assert.False(File.Exists(Path.Combine(plan.OutputDirectory, DumpNavigationArtifacts.PendingCatalogName)));
     }
 
     private static JsonDocument ReadCatalog(ExportPlan plan) =>
-        JsonDocument.Parse(File.ReadAllText(Path.Combine(plan.OutputDirectory, "assemblies.json")));
+        JsonDocument.Parse(File.ReadAllText(Path.Combine(plan.OutputDirectory, DumpNavigationArtifacts.CatalogName)));
 
     [Fact]
     public async Task Runner_CatalogFinalizationFailureKeepsRunningSnapshotAndDoesNotReportSuccess()
@@ -595,7 +556,7 @@ public sealed class ExportRunnerTests
         using var errors = new StringWriter();
         var exception = await Record.ExceptionAsync(() => ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, token) =>
         {
-            Directory.CreateDirectory(Path.Combine(plan.OutputDirectory, ".assemblies.json.tmp"));
+            Directory.CreateDirectory(Path.Combine(plan.OutputDirectory, DumpNavigationArtifacts.PendingCatalogName));
             await File.WriteAllTextAsync(Path.Combine(stage, "Library.csproj"), "<Project />", token);
             await File.WriteAllTextAsync(Path.Combine(stage, "Library.cs"), "public class Library { }", token);
             return new(true, "Library.csproj", ["Library.cs"], item.ContentHash, "test", []);
@@ -615,16 +576,13 @@ public sealed class ExportRunnerTests
         using var temp = TestTempDirectory.Create("export-owner-subfolder-");
         var source = AssemblyTestHelper.EmitAssembly(temp, "Vendor.Library.Core", "namespace Vendor.Library; public class Core { }");
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]));
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        var exitCode = await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, _) =>
+        await RunAsync(plan, expectedExitCode: 0, export: async (item, stage, _) =>
         {
             var name = item.Identity.Name;
             await File.WriteAllTextAsync(Path.Combine(stage, name + ".csproj"), "<Project />");
             await File.WriteAllTextAsync(Path.Combine(stage, name + ".cs"), "public class Core { }");
             return new(true, name + ".csproj", [name + ".cs"], item.ContentHash, "test", []);
         });
-        Assert.True(exitCode == 0, errors.ToString());
         var expectedChild = Path.Combine(plan.OutputDirectory, "Vendor", "Vendor.Library.Core.dll");
         Assert.True(File.Exists(Path.Combine(expectedChild, "export-manifest.json")));
         using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(expectedChild, "export-manifest.json")));
@@ -653,27 +611,6 @@ public sealed class ExportRunnerTests
         Assert.Contains(expectedMessage, result.Log, StringComparison.Ordinal);
         Assert.Contains("RUN FAILED", result.Log, StringComparison.Ordinal);
         Assert.False(Directory.Exists(plan.Assemblies[0].ChildPath));
-    }
-
-    private sealed record RunResult(int ExitCode, string Output, string Errors, string Log)
-    {
-        internal string Describe() => $"stdout:{Environment.NewLine}{Output}{Environment.NewLine}"
-            + $"stderr:{Environment.NewLine}{Errors}{Environment.NewLine}last-run.log:{Environment.NewLine}{Log}";
-    }
-
-    /// <summary>Runs the export and fails with stdout, stderr and the run log when the exit code differs.</summary>
-    private static async Task<RunResult> RunAsync(ExportPlan plan, int expectedExitCode,
-        Func<PlannedAssembly, string, CancellationToken, Task<AssemblyProjectExportResult>>? export = null,
-        CancellationToken cancellationToken = default, int? maxDegreeOfParallelism = null)
-    {
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        var exitCode = await ExportRunner.RunAsync(plan, output, errors, cancellationToken, export, maxDegreeOfParallelism);
-        var logPath = Path.Combine(plan.OutputDirectory, DumpOwnership.RunLogName);
-        var result = new RunResult(exitCode, output.ToString(), errors.ToString(),
-            File.Exists(logPath) ? await File.ReadAllTextAsync(logPath, CancellationToken.None) : "<no last-run.log>");
-        Assert.True(exitCode == expectedExitCode, $"Expected exit code {expectedExitCode}, got {exitCode}.{Environment.NewLine}{result.Describe()}");
-        return result;
     }
 
     private static JsonDocument ReadDetail(string child, JsonDocument manifest, string pathProperty)
