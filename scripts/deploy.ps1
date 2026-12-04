@@ -16,7 +16,8 @@
     Publish configuration. Defaults to Release.
 
 .PARAMETER Clean
-    Deletes the target contents before copying. Refuses the repository root, its ancestors and any git work tree.
+    Deletes the target contents before copying. Refuses the repository root, its ancestors, git work trees,
+    repository paths other than <RepoRoot>/deploy, and non-empty folders without AiNetDecompiler.exe.
 
 .PARAMETER TimeoutMinutes
     Upper bound for dotnet publish.
@@ -44,6 +45,7 @@ $dirs = Initialize-GateDirectories -RepoRoot $repoRoot
 $logFile = Join-Path $dirs.TempDir 'deploy.log'
 
 $target = if ($OutputDir) { [IO.Path]::GetFullPath($OutputDir, (Get-Location).Path) } else { Join-Path $repoRoot 'deploy' }
+if ($target -ieq [IO.Path]::GetPathRoot($target)) { throw "Refusing drive-root target '$target'." }
 $target = $target.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
 $staging = Join-Path $dirs.TempDir 'deploy-staging'
 
@@ -59,6 +61,15 @@ try {
         if ($repoPrefix.StartsWith($targetPrefix, [StringComparison]::OrdinalIgnoreCase) -or
             (Test-Path -LiteralPath (Join-Path $target '.git'))) {
             throw "Refusing -Clean for '$target': it is the repository root, an ancestor of it, or a git work tree."
+        }
+        $defaultTarget = Join-Path $repoRoot 'deploy'
+        if ($target.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase) -and $target -ine $defaultTarget) {
+            throw "Refusing -Clean for '$target': inside the repository only '$defaultTarget' may be cleaned."
+        }
+        if ((Test-Path -LiteralPath $target) -and
+            -not (Test-Path -LiteralPath (Join-Path $target 'AiNetDecompiler.exe') -PathType Leaf) -and
+            @(Get-ChildItem -LiteralPath $target -Force).Count -gt 0) {
+            throw "Refusing -Clean for '$target': it is not empty and holds no AiNetDecompiler.exe (not a previous deployment)."
         }
     }
 

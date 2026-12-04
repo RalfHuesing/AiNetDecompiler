@@ -8,7 +8,8 @@ Scripts share `Invoke-PublishDecompiler` (`scripts/gate-common.ps1`): `dotnet pu
 
 - Publishes to `temp/deploy-staging`, then copies over the target (default `deploy/`, gitignored). Log: `temp/deploy.log`.
 - Fails when the deployed `AiNetDecompiler.exe` is running or a target file is locked.
-- `-Clean` empties the target first; refused for the repo root, its ancestors and git work trees.
+- Drive-root targets are always refused.
+- `-Clean` empties the target first. Refused for the repo root, its ancestors, git work trees, any repo path other than `deploy/`, and non-empty folders without `AiNetDecompiler.exe`.
 
 ## `scripts/release.ps1`
 
