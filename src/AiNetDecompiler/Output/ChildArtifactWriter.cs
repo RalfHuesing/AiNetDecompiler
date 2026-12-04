@@ -35,8 +35,8 @@ internal static class ChildArtifactWriter
         PathSafety.RejectReparseAncestors(solutionPath);
         using var stream = new FileStream(solutionPath, FileMode.CreateNew, FileAccess.Write);
         using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-        // The raw literal takes this file's LF line endings (enforced by .gitattributes); the file ends with one LF.
-        writer.Write(solution + "\n");
+        // Visual Studio writes CRLF; normalizing keeps the output independent of this source file's line endings.
+        writer.Write(solution.ReplaceLineEndings("\r\n") + "\r\n");
     }
 
     /// <param name="childPaths">Planned child relative path by source path, used to link dependencies to their children.</param>

@@ -84,7 +84,7 @@ public sealed class ExportRunnerTests
     }
 
     [Fact]
-    public async Task Runner_WritesLfOnlySolutionFileWithSingleTrailingNewlineAndBackslashProjectPath()
+    public async Task Runner_WritesCrlfSolutionFileWithSingleTrailingNewlineAndBackslashProjectPath()
     {
         using var temp = TestTempDirectory.Create("export-solution-bytes-");
         var source = AssemblyTestHelper.EmitAssembly(temp, "Entry", "public class Entry { }");
@@ -100,12 +100,13 @@ public sealed class ExportRunnerTests
 
         var bytes = await File.ReadAllBytesAsync(Path.Combine(plan.OutputDirectory, "_misc", "Entry.dll", "Entry.sln"));
         var text = new System.Text.UTF8Encoding(false, true).GetString(bytes);
-        Assert.DoesNotContain('\r', text);
-        Assert.EndsWith("EndGlobal\n", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("\n\n", text, StringComparison.Ordinal);
-        Assert.Matches(@"^Microsoft Visual Studio Solution File, Format Version 12\.00\n# Visual Studio Version 17\n"
-            + @"Project\(""\{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC\}""\) = ""Entry"", ""src\\Entry\.csproj"", ""\{[0-9A-F-]{36}\}""\n"
-            + @"EndProject\nGlobal\nEndGlobal\n$", text);
+        Assert.Equal(text.Count(character => character == '\n'), text.Count(character => character == '\r'));
+        Assert.DoesNotContain("\n", text.Replace("\r\n", string.Empty), StringComparison.Ordinal);
+        Assert.EndsWith("EndGlobal\r\n", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\r\n\r\n", text, StringComparison.Ordinal);
+        Assert.Matches(@"^Microsoft Visual Studio Solution File, Format Version 12\.00\r\n# Visual Studio Version 17\r\n"
+            + @"Project\(""\{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC\}""\) = ""Entry"", ""src\\Entry\.csproj"", ""\{[0-9A-F-]{36}\}""\r\n"
+            + @"EndProject\r\nGlobal\r\nEndGlobal\r\n$", text);
     }
 
     [Fact]
