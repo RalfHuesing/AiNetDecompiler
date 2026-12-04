@@ -17,4 +17,5 @@ alwaysApply: true
 - Per code slice: build + narrowest affected tests. At task completion: `test.ps1` and `smoke.ps1`.
 - Docs-only changes: review diff, run `git diff --check`.
 - Script output goes to `temp/*.log`; read those logs on failure.
+- Temporary files (tests, scripts, tooling, agents) go only under the gitignored repo `temp/`. Never use the system temp directory (`Path.GetTempPath`, `GetTempFileName`, `$env:TEMP`, `New-TemporaryFile`); `RepositoryRulesTests` enforces this.
 - Do not weaken tests, analyzers or timeouts to pass. Report stalls instead of masking them.

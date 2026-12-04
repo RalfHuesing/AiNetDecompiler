@@ -24,6 +24,13 @@ Successor of `C:\Daten\Entwicklung\Ralf\AiNetCodeNavigator` (read-only source fo
 - Repo config: `Directory.Build.props` (drop MSBuild-locator refs if unused), `Directory.Packages.props` (only used packages), `global.json`, `.editorconfig`, `.gitattributes`, `.gitignore`, `.runsettings`, `AiNetDecompiler.slnx`.
 - Scripts: `build.ps1`, `gate-common.ps1`, `test*.ps1`, `export-assembly-smoke.ps1` -> `smoke.ps1`, `deploy.ps1`, `release.ps1`; workflow `release.yml`.
 
+## Review policy
+
+- Review checkpoints: after P5 (code, tests, docs) and after P6 (tooling).
+- Each checkpoint: one independent review subagent (fresh context, gets diff + concept, not the implementer's conclusions), then one fix pass for confirmed findings.
+- Loop guard: at most 2 review/fix rounds per checkpoint. A second round only re-checks the fixes. Remaining findings after round 2 go to the final report as open issues instead of another round.
+- Namespaces: one per folder, folder = responsibility (CommandLine, Planning, References, Decompilation, Output).
+
 ## Non-goals
 
 - No behavior changes or redesign beyond renaming and removing dead code.

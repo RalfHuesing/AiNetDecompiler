@@ -35,10 +35,24 @@
       "status": "done"
     },
     {
+      "id": "R1",
+      "title": "Review checkpoint 1 (P2-P5): independent review + one fix pass; max 2 rounds",
+      "owner": "sonnet-high reviewer + sonnet-high fixer",
+      "status": "in_progress",
+      "round": 1
+    },
+    {
       "id": "P6",
       "title": "deploy.ps1, release.ps1, .github/workflows/release.yml, README.md",
       "owner": "sonnet-medium",
       "status": "pending"
+    },
+    {
+      "id": "R2",
+      "title": "Review checkpoint 2 (P6): independent review + one fix pass; max 2 rounds",
+      "owner": "sonnet-medium reviewer + fixer",
+      "status": "pending",
+      "round": 0
     },
     {
       "id": "P7",
