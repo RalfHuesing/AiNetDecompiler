@@ -27,6 +27,7 @@ internal sealed class IcSharpProjectDecompiler : IProjectDecompiler
             streamOptions: PEStreamOptions.PrefetchEntireImage);
         using var provenResolver = new ProvenAssemblyDecompilerResolver(moduleResolver, references);
         using var debugInfo = PortablePdbDebugInfoProvider.TryOpen(module.Reader, Path.GetFullPath(assemblyPath));
+        var published = Path.GetFullPath(publishedDirectory);
         var decompiler = new FaultIsolatingProjectDecompiler(
             new DecompilerSettings
             {
@@ -34,7 +35,7 @@ internal sealed class IcSharpProjectDecompiler : IProjectDecompiler
                 YieldReturn = true,
                 AsyncAwait = true,
             },
-            provenResolver, new RuntimeReferenceClassifier(references), Path.GetFullPath(publishedDirectory), debugInfo);
+            provenResolver, new HintPathReferenceClassifier(references, published), published, debugInfo);
         decompiler.Decompile(module, stagingDirectory, cancellationToken);
     }
 }
