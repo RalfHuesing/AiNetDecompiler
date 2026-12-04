@@ -26,6 +26,7 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
     AssemblyReferenceClassifier? referenceClassifier, string publishedDirectory, IDebugInfoProvider? debugInfoProvider = null)
     : WholeProjectDecompiler(settings, assemblyResolver, projectWriter: null, referenceClassifier, debugInfoProvider)
 {
+    private readonly DecompilerSettings anonymousMethodTypesShown = WithAnonymousMethodTypesShown(settings);
     private readonly ConcurrentBag<DecompilerException> failures = [];
     private CancellationToken cancellationToken;
 
@@ -120,7 +121,9 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
             {
                 var decompiler = CreateDecompiler(typeSystem);
                 decompiler.CancellationToken = cancellationToken;
-                var syntaxTree = decompiler.DecompileTypes(file.ToArray());
+                var syntaxTree = file.All(type => IsGlobalAnonymousMethodType(module, type))
+                    ? decompiler.Decompile(file.Select(type => (EntityHandle)type))
+                    : decompiler.DecompileTypes(file.ToArray());
                 CollectReferencedTypes(syntaxTree, typeSystem, processed, pending);
                 syntaxTree.AcceptVisitor(new CSharpOutputVisitor(writer, Settings.CSharpFormattingOptions));
             }
@@ -133,6 +136,22 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
             failures.Add(new DecompilerException(module, $"Error decompiling for '{file.Key.Replace('\\', '/')}'", ex));
             return false;
         }
+    }
+
+    // The decompiler hides top-level helper types of anonymous methods (Visual Basic anonymous delegates), so DecompileTypes
+    // yields nothing for one and an empty file would result, yet decompiled code still names it (a lambda cast to it, a
+    // signature using it). Such a type is decompiled explicitly instead. Decompile does not wrap a type in its namespace,
+    // which is why only types without namespace (as the compiler emits them) take this path.
+    private bool IsGlobalAnonymousMethodType(MetadataFile module, TypeDefinitionHandle type) =>
+        module.Metadata.GetTypeDefinition(type).Namespace.IsNil
+        && CSharpDecompiler.MemberIsHidden(module, type, Settings)
+        && !CSharpDecompiler.MemberIsHidden(module, type, anonymousMethodTypesShown);
+
+    private static DecompilerSettings WithAnonymousMethodTypesShown(DecompilerSettings settings)
+    {
+        var shown = settings.Clone();
+        shown.AnonymousMethods = false;
+        return shown;
     }
 
     /// <summary>Types of this module used by decompiled code that have no file yet (for example hidden helper types) get one in the next round.</summary>

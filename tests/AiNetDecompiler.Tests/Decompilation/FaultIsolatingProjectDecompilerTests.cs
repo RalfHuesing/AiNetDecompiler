@@ -176,6 +176,34 @@ public sealed class FaultIsolatingProjectDecompilerTests
     }
 
     [Fact]
+    public void Decompile_WritesTheVisualBasicAnonymousDelegateThatDecompiledCodeReferences()
+    {
+        using var temp = TestTempDirectory.Create("isolating-decompiler-vb-delegate-");
+        var assembly = AssemblyTestHelper.EmitVisualBasicAssembly(temp, "Contoso.Basic", VisualBasicSource);
+        var stage = temp.GetPath("stage");
+
+        var result = new AssemblyDecompiler(new IcSharpProjectDecompiler()).Decompile(assembly, stage, [], CancellationToken.None);
+
+        Assert.Empty(result.Diagnostics);
+        var delegateFile = Assert.Single(RelativeSources(result, stage), path => path.StartsWith("VB-", StringComparison.Ordinal));
+        var text = File.ReadAllText(Path.Combine(stage, delegateFile));
+        Assert.Contains("delegate", text, StringComparison.Ordinal);
+        Assert.Contains("AnonymousDelegate_0", text, StringComparison.Ordinal);
+        Assert.Contains("AnonymousDelegate_0", File.ReadAllText(Path.Combine(stage, "Contoso", "Probe.cs")), StringComparison.Ordinal);
+    }
+
+    private const string VisualBasicSource = """
+        Namespace Contoso
+            Public Class Probe
+                Public Function Run() As Integer
+                    Dim callback = Function() 42
+                    Return callback()
+                End Function
+            End Class
+        End Namespace
+        """;
+
+    [Fact]
     public void DecompileProject_CallerCancellationPropagatesAsCancellation()
     {
         using var temp = TestTempDirectory.Create("isolating-decompiler-cancelled-");

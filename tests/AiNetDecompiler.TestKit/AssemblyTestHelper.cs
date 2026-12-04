@@ -6,6 +6,7 @@ using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
+using Microsoft.CodeAnalysis.VisualBasic;
 
 namespace AiNetDecompiler.TestKit;
 
@@ -34,6 +35,24 @@ public static class AssemblyTestHelper
     public static string EmitAssembly(TestTempDirectory temp, string name, string source,
         params string[] additionalReferences)
         => Emit(temp, name, source, OutputKind.DynamicallyLinkedLibrary, "dll", additionalReferences);
+
+    /// <summary>Emits a Visual Basic library without the VB runtime, so the compiler-generated VB helper types are the only VB specifics.</summary>
+    public static string EmitVisualBasicAssembly(TestTempDirectory temp, string name, string source)
+    {
+        ArgumentNullException.ThrowIfNull(temp);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+
+        var compilation = VisualBasicCompilation.Create(name, [VisualBasicSyntaxTree.ParseText(source)], CoreReferences.Value,
+            new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var peStream = new MemoryStream();
+        var emit = compilation.Emit(peStream);
+        if (!emit.Success) throw new InvalidOperationException(string.Join(Environment.NewLine, emit.Diagnostics));
+
+        var outputPath = temp.GetPath($"{name}.dll");
+        File.WriteAllBytes(outputPath, peStream.ToArray());
+        return outputPath;
+    }
 
     public static string EmitExecutable(TestTempDirectory temp, string name, string source,
         params string[] additionalReferences)
