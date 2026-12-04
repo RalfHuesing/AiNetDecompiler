@@ -46,7 +46,7 @@ All scripts log the full console output to `temp/<name>.log` and append a row to
 
 - `Unit`: pure rule checks (`RepositoryRulesTests`).
 - `Component`: in-process tests of exporter parts with generated assemblies.
-- `Integration`: start `src/AiNetDecompiler/bin/<config>/net10.0/AiNetDecompiler.exe` as a process (`--help`, `--version`, `--doc topics|guide` with empty working directory and exit 0, argument and preflight errors with exit 2, export, dry-run).
+- `Integration`: start `src/AiNetDecompiler/bin/<config>/net10.0/AiNetDecompiler.exe` as a process (`--help`, `--version`, `--doc topics|guide` with empty working directory and exit 0, argument and preflight errors with exit 2, export, a failed export with exit 1, a held run lock with exit 1, dry-run including a plan issue with exit 2). Ctrl+C is not tested.
 
 `RepositoryRulesTests` enforces: at most 800 lines per `.cs` file; no empty or non-rethrowing catches, test hooks, `null!`/`default!`, or numbered step comments in `src/`; no mixed line endings; no system temp use in `src/`, `tests/`, `scripts/`.
 

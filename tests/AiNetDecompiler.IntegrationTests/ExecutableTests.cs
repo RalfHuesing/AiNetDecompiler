@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using AiNetDecompiler.Output;
 
 namespace AiNetDecompiler.IntegrationTests;
 
@@ -220,6 +221,62 @@ public sealed class ExecutableTests
             Assert.False(string.IsNullOrWhiteSpace(result.Errors));
             Assert.Equal(snapshot, Snapshot(output));
         }
+    }
+
+    [Fact]
+    public async Task Executable_UnreadableExplicitInputFailsTheRunWithExitCodeOneButExportsTheRest()
+    {
+        using var temp = TestTempDirectory.Create("export-failed-executable-");
+        var source = AssemblyTestHelper.EmitAssembly(temp, "OwnApp", "public class Root { }");
+        var native = temp.GetPath("native.dll");
+        await File.WriteAllTextAsync(native, "not a managed assembly");
+        var output = temp.GetPath("dump");
+
+        var result = await RunAsync("--output", output, "--source", source, "--source", native);
+
+        Assert.True(result.ExitCode == 1, result.Output + result.Errors);
+        Assert.Contains("INPUT FAILURE", result.Errors, StringComparison.Ordinal);
+        Assert.Contains("RUN FAILED exported=1 partial=0 failed=1", result.Output, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(output, "_misc", "OwnApp.dll", "export-manifest.json")));
+        using var catalog = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "assemblies.json")));
+        Assert.Equal("failed", catalog.RootElement.GetProperty("runState").GetString());
+    }
+
+    [Fact]
+    public async Task Executable_DryRunWithPlanIssueExitsTwoAndCreatesNothing()
+    {
+        using var temp = TestTempDirectory.Create("export-dry-issue-executable-");
+        var source = AssemblyTestHelper.EmitAssembly(temp, "OwnApp", "public class Root { }");
+        var native = temp.GetPath("native.dll");
+        await File.WriteAllTextAsync(native, "not a managed assembly");
+        var output = temp.GetPath("dump");
+
+        var result = await RunAsync("--output", output, "--source", source, "--source", native, "--dry-run");
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("OwnApp.dll", result.Output, StringComparison.Ordinal);
+        Assert.Contains("Plan issue:", result.Errors, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(output));
+    }
+
+    [Fact]
+    public async Task Executable_HeldRunLockFailsWithExitCodeOneAndLeavesTheDumpUntouched()
+    {
+        using var temp = TestTempDirectory.Create("export-locked-executable-");
+        var source = AssemblyTestHelper.EmitAssembly(temp, "OwnApp", "public class Root { }");
+        var output = temp.GetPath("dump");
+        var initial = await RunAsync("--output", output, "--source", source);
+        Assert.True(initial.ExitCode == 0, initial.Output + initial.Errors);
+        await File.WriteAllTextAsync(Path.Combine(output, "sentinel.txt"), "preserved");
+        var snapshot = Snapshot(output);
+
+        (int ExitCode, string Output, string Errors) locked;
+        using (RunLock.Acquire(output))
+            locked = await RunAsync("--output", output, "--source", source);
+
+        Assert.Equal(1, locked.ExitCode);
+        Assert.Contains("Another AiNetDecompiler run already owns this output directory", locked.Errors, StringComparison.Ordinal);
+        Assert.Equal(snapshot, Snapshot(output));
     }
 
     [Theory]
