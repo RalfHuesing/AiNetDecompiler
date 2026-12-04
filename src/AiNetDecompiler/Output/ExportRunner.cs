@@ -121,7 +121,7 @@ internal static class ExportRunner
 
             run.Staging.ValidateStagingPath(stage);
             AssemblyProjectExporter.ValidateArtifacts(stage, result.ProjectRelativePath, result.SourceRelativePaths);
-            ChildArtifactWriter.WriteSolution(stage, result.ProjectRelativePath);
+            ChildArtifactWriter.WriteSolution(stage, result.ProjectRelativePath, item.Identity, result.ContentHash ?? item.ContentHash);
             var state = IsPartial(item, result) ? AssemblyState.Partial : AssemblyState.Complete;
             ChildArtifactWriter.WriteManifest(item, stage, result, run.RunId, state, run.ChildPaths);
             var types = DumpTypeMaps.Read(stage, item.ChildRelativePath, result.SourceRelativePaths, token);

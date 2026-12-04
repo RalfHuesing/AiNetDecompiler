@@ -1,8 +1,10 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AiNetDecompiler.Decompilation;
 using AiNetDecompiler.FileSystem;
 using AiNetDecompiler.Planning;
+using AiNetDecompiler.References;
 
 namespace AiNetDecompiler.Output;
 
@@ -15,7 +17,8 @@ internal static class ChildArtifactWriter
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    internal static void WriteSolution(string stage, string relativeProject)
+    /// <summary>The project GUID is derived from the assembly identity and content hash, so the same input yields the same solution bytes.</summary>
+    internal static void WriteSolution(string stage, string relativeProject, AssemblyIdentity identity, string contentHash)
     {
         if (Path.IsPathRooted(relativeProject)) throw new InvalidDataException("Project entry must be relative to staging.");
         var project = Path.GetFullPath(Path.Combine(stage, relativeProject));
@@ -26,7 +29,7 @@ internal static class ChildArtifactWriter
         var solution = $$"""
             Microsoft Visual Studio Solution File, Format Version 12.00
             # Visual Studio Version 17
-            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "{{projectName}}", "{{relativeProject.Replace('/', '\\')}}", "{{Guid.NewGuid().ToString("B").ToUpperInvariant()}}"
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "{{projectName}}", "{{relativeProject.Replace('/', '\\')}}", "{{ProjectGuid(identity, contentHash).ToString("B").ToUpperInvariant()}}"
             EndProject
             Global
             EndGlobal
@@ -37,6 +40,17 @@ internal static class ChildArtifactWriter
         using var writer = new StreamWriter(stream, new UTF8Encoding(false));
         // Visual Studio writes CRLF; normalizing keeps the output independent of this source file's line endings.
         writer.Write(solution.ReplaceLineEndings("\r\n") + "\r\n");
+    }
+
+    // Name-based GUID (RFC 9562 version 8 layout) over SHA-256; version 5 would need SHA-1, which the build analyzers reject.
+    private static Guid ProjectGuid(AssemblyIdentity identity, string contentHash)
+    {
+        var name = string.Join("|", "AiNetDecompiler.Project", identity.Name, identity.Version, identity.Culture,
+            identity.PublicKeyToken, contentHash);
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(name)).AsSpan(0, 16).ToArray();
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80);
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+        return new Guid(bytes, bigEndian: true);
     }
 
     /// <param name="childPaths">Planned child relative path by source path, used to link dependencies to their children.</param>
