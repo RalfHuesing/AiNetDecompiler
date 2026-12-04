@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using AiNetDecompiler.Diagnostics;
 using AiNetDecompiler.References;
@@ -111,7 +112,7 @@ internal sealed class AssemblyDecompiler
                     {
                         diagnostics.Add(new AssemblyDiagnostic(
                             DiagnosticCodes.DecompiledFileEmptyOrInvalid,
-                            $"The decompiled file '{relativePath}' contains syntax errors: {string.Join("; ", syntaxErrors.Select(diagnostic => diagnostic.Id + " " + diagnostic.GetMessage()))}."));
+                            $"The decompiled file '{relativePath}' contains syntax errors: {string.Join("; ", syntaxErrors.Select(diagnostic => diagnostic.Id + " " + diagnostic.GetMessage(CultureInfo.InvariantCulture)))}."));
                     }
                 }
 

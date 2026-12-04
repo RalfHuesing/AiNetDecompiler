@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml.Linq;
 using AiNetDecompiler.Decompilation;
 using AiNetDecompiler.Diagnostics;
@@ -60,6 +61,33 @@ public sealed class AssemblyDecompilerTests
             && diagnostic.Message.Contains("Empty/Duplicate.cs", StringComparison.Ordinal)
             && !diagnostic.IsError);
         Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Message.Contains("later type", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Decompile_ReportsSyntaxErrorsInEnglishRegardlessOfUiCulture()
+    {
+        using var temp = TestTempDirectory.Create("assembly-decompile-syntax-culture-");
+        var path = AssemblyTestHelper.EmitAssembly(temp, "CultureOutput", "public class Probe { }");
+        var decompiler = new AssemblyDecompiler(new StubProjectDecompiler((staging, _) =>
+        {
+            Directory.CreateDirectory(staging);
+            File.WriteAllText(Path.Combine(staging, "CultureOutput.csproj"), "<Project />");
+            File.WriteAllText(Path.Combine(staging, "Broken.cs"), "public class Broken { void M() { int value = ref; } }");
+        }));
+        var original = CultureInfo.CurrentUICulture;
+        DecompilationResult result;
+        try
+        {
+            CultureInfo.CurrentUICulture = new CultureInfo("de-DE");
+            result = Decompile(decompiler, path, temp.GetPath("stage"));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = original;
+        }
+
+        var diagnostic = Assert.Single(result.Diagnostics, item => item.Code == DiagnosticCodes.DecompiledFileEmptyOrInvalid);
+        Assert.Contains("CS1525 Invalid expression term", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Fact]
