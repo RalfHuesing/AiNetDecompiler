@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Verify tag matches project version
+        shell: pwsh
+        run: |
+          $project = Get-Content -LiteralPath src/AiNetDecompiler/AiNetDecompiler.csproj -Raw
+          if ($project -notmatch '<Version>(\d+\.\d+\.\d+)</Version>') { throw 'No <Version> in AiNetDecompiler.csproj.' }
+          if ("v$($Matches[1])" -ne $env:GITHUB_REF_NAME) {
+            throw "Tag $env:GITHUB_REF_NAME does not match project version $($Matches[1])."
+          }
+
+      - name: Gates and release archive
+        shell: pwsh
+        run: ./scripts/release.ps1 -PackageOnly
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs
+          path: |
+            temp/*.log
+            TestResults/*.trx
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/AiNetDecompiler-*-win-x64.zip
