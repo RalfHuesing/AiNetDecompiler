@@ -132,27 +132,12 @@ public sealed class ExportDumpOwnershipTests
         var sentinel = Path.Combine(outside, "keep.txt");
         File.WriteAllText(sentinel, "keep");
         var junction = Path.Combine(plan.OutputDirectory, "redirect");
-        CreateJunction(junction, outside);
+        DirectoryJunction.Create(junction, outside);
         try
         {
             Assert.Throws<InvalidOperationException>(ownership.ResetRoot);
             Assert.Equal("keep", File.ReadAllText(sentinel));
         }
         finally { Directory.Delete(junction); }
-    }
-
-    private static void CreateJunction(string path, string target)
-    {
-        var start = new ProcessStartInfo("cmd.exe")
-        {
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (var argument in new[] { "/c", "mklink", "/J", path, target }) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start)!;
-        process.WaitForExit();
-        Assert.Equal(0, process.ExitCode);
     }
 }

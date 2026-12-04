@@ -137,7 +137,7 @@ public sealed class ExportPlanningTests
         Emit(Path.Combine(outside, "External.dll"), "External");
         var local = Emit(Path.Combine(sources, "Local.dll"), "Local");
         var link = Path.Combine(sources, "redirect");
-        CreateJunction(link, outside);
+        DirectoryJunction.Create(link, outside);
         try
         {
             Assert.Throws<InvalidOperationException>(() => Expand(sources));
@@ -503,15 +503,6 @@ public sealed class ExportPlanningTests
         Assert.Equal(new[] { dependency, alias }, root.Closure.References.Select(edge => edge.ResolvedPath));
         Assert.Single(root.DecompilationReferences.Select(edge => edge.ResolvedPath).Distinct());
         Assert.Equal(new[] { "adjacent", "gac" }, root.DecompilationReferences.Select(edge => edge.ResolutionProvenance));
-    }
-
-    private static void CreateJunction(string path, string target)
-    {
-        var start = new ProcessStartInfo("cmd.exe") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in new[] { "/c", "mklink", "/J", path, target }) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start)!;
-        process.WaitForExit();
-        Assert.Equal(0, process.ExitCode);
     }
 
     [Theory]

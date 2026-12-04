@@ -629,13 +629,14 @@ public sealed class ExportRunnerTests
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]));
         using var output = new StringWriter();
         using var errors = new StringWriter();
-        Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, _) =>
+        var exitCode = await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, _) =>
         {
             var name = item.Identity.Name;
             await File.WriteAllTextAsync(Path.Combine(stage, name + ".csproj"), "<Project />");
             await File.WriteAllTextAsync(Path.Combine(stage, name + ".cs"), "public class Core { }");
             return new(true, name + ".csproj", [name + ".cs"], item.ContentHash, "test", []);
-        }));
+        });
+        Assert.True(exitCode == 0, errors.ToString());
         var expectedChild = Path.Combine(plan.OutputDirectory, "Vendor", "Vendor.Library.Core.dll");
         Assert.True(File.Exists(Path.Combine(expectedChild, "export-manifest.json")));
         using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(expectedChild, "export-manifest.json")));
