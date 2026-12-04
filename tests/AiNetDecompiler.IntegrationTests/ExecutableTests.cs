@@ -211,6 +211,10 @@ public sealed class ExecutableTests
             ["--output", output, "--source", source, "--unknown"],
             ["--output", output, "--source", source, "--include", "nested/*.dll"],
             ["--output", output, "--source", source, "--exclude"],
+            ["--output", output, "--source", source, "--timeout", "0"],
+            ["--output", output, "--source", source, "--timeout", "abc"],
+            ["--output", output, "--source", source, "--timeout", "-3"],
+            ["--output", output, "--source", source, "--timeout"],
             ["--output", output, "--output", output, "--source", source],
             [output, source],
         ];
@@ -221,6 +225,19 @@ public sealed class ExecutableTests
             Assert.False(string.IsNullOrWhiteSpace(result.Errors));
             Assert.Equal(snapshot, Snapshot(output));
         }
+    }
+
+    [Fact]
+    public async Task Executable_AcceptsAValidTimeoutAndExports()
+    {
+        using var temp = TestTempDirectory.Create("export-timeout-executable-");
+        var source = AssemblyTestHelper.EmitAssembly(temp, "OwnApp", "public class Root { }");
+        var output = temp.GetPath("dump");
+
+        var result = await RunAsync("--output", output, "--source", source, "--timeout", "120");
+
+        Assert.True(result.ExitCode == 0, result.Output + result.Errors);
+        Assert.True(File.Exists(Path.Combine(output, "_misc", "OwnApp.dll", "export-manifest.json")));
     }
 
     [Fact]
@@ -290,7 +307,7 @@ public sealed class ExecutableTests
 
         Assert.True(result.ExitCode == 0, result.Output + result.Errors);
         Assert.Empty(result.Errors);
-        foreach (var expected in new[] { "--output", "--source", "--include", "--exclude", "--dependencies", "--dry-run", "--doc", "--version" })
+        foreach (var expected in new[] { "--output", "--source", "--include", "--exclude", "--dependencies", "--timeout", "--dry-run", "--doc", "--version" })
             Assert.Contains(expected, result.Output, StringComparison.Ordinal);
         Assert.Empty(Directory.EnumerateFileSystemEntries(temp.DirectoryPath));
     }

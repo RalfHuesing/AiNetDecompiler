@@ -1,5 +1,7 @@
 using System.CommandLine;
 using System.CommandLine.Invocation;
+using System.Globalization;
+using AiNetDecompiler.Decompilation;
 using AiNetDecompiler.Planning;
 
 namespace AiNetDecompiler.CommandLine;
@@ -8,6 +10,9 @@ internal static class ExportCommandLine
 {
     private const string GuideResourceName = "AiNetDecompiler.Documentation.usage.md";
     private const string SaveGuideCommand = "AiNetDecompiler.exe --doc guide > usage.md";
+
+    // The largest timeout CancellationTokenSource.CancelAfter accepts is uint.MaxValue - 1 milliseconds.
+    internal const int MaxTimeoutSeconds = 4_294_967;
 
     internal static async Task<int> InvokeAsync(string[] args, Func<ExportArguments, Task<int>> runAsync,
         TextWriter output, TextWriter errors)
@@ -31,6 +36,20 @@ internal static class ExportCommandLine
             if (result.GetValueOrDefault<string[]>()?.Any(value => value is not ("all" or "none")) == true)
                 result.AddError("--dependencies must be 'all' or 'none'.");
         });
+        var timeout = new Option<int>("--timeout")
+        {
+            Description = "Per-assembly decompilation timeout in seconds (positive integer).",
+            HelpName = "seconds",
+            DefaultValueFactory = _ => (int)AssemblyDecompiler.DefaultTimeout.TotalSeconds,
+            CustomParser = result =>
+            {
+                var text = result.Tokens is [var token] ? token.Value : null;
+                if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds is >= 1 and <= MaxTimeoutSeconds)
+                    return seconds;
+                result.AddError($"--timeout must be an integer from 1 to {MaxTimeoutSeconds} seconds.");
+                return 0;
+            },
+        };
         var dryRun = new Option<bool>("--dry-run") { Description = "Show selection, exclusions and issues without writing or replacing the dump." };
         var documentation = new Option<string>("--doc")
         {
@@ -43,13 +62,13 @@ internal static class ExportCommandLine
             "Explore with --doc topics, then --doc guide. Documentation can be long; consider saving it to a file: " +
             SaveGuideCommand)
         {
-            output, source, include, exclude, dependencies, dryRun, documentation,
+            output, source, include, exclude, dependencies, timeout, dryRun, documentation,
         };
         command.Validators.Add(result =>
         {
             if (result.GetResult(documentation) is not null)
             {
-                if (new Option[] { output, source, include, exclude, dependencies, dryRun }.Any(option => result.GetResult(option) is not null))
+                if (new Option[] { output, source, include, exclude, dependencies, timeout, dryRun }.Any(option => result.GetResult(option) is not null))
                     result.AddError("--doc cannot be combined with export options. Run documentation and export separately.");
                 return;
             }
@@ -62,6 +81,7 @@ internal static class ExportCommandLine
             Excludes = result.GetValue(exclude) ?? [],
             Dependencies = result.GetValue(dependencies)?.FirstOrDefault() == "none" ? ExportDependencyMode.None : ExportDependencyMode.All,
             DryRun = result.GetValue(dryRun),
+            DecompilationTimeout = TimeSpan.FromSeconds(result.GetValue(timeout)),
         };
         return command;
     }

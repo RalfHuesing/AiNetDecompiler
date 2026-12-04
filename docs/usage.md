@@ -121,6 +121,7 @@ An argument error or empty final selection leaves an existing dump intact. Once 
 | `--include <filename-pattern>` | Repeatable; global OR selection across all source directories. Omitted selects all managed DLLs and EXEs. Does not restrict explicitly named files or dependency exports. |
 | `--exclude <filename-pattern>` | Repeatable; excludes matching filenames from all export selection, including explicit files and dependencies. Always wins. |
 | `--dependencies all\|none` | Default `all`; follows non-system references. `none` exports only selected roots. |
+| `--timeout <seconds>` | Per-assembly decompilation timeout; positive integer up to `4294967`, default `180`. An assembly that exceeds it fails with a timeout diagnostic; independent assemblies continue. Any other value is an argument error (exit `2`). |
 | `--dry-run` | Prints planned exports, exclusions, filtered references and input/closure issues without creating, locking, resetting or writing the output dump. |
 | `--help` / `-h` | Prints usage without exporting. |
 | `--version` | Prints the executable build version without exporting. |

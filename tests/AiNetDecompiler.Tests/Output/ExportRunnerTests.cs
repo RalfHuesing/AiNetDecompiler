@@ -614,6 +614,23 @@ public sealed class ExportRunnerTests
         Assert.False(Directory.Exists(plan.Assemblies[0].ChildPath));
     }
 
+    [Fact]
+    public async Task Runner_AppliesTheConfiguredDecompilationTimeoutToTheDefaultExport()
+    {
+        using var temp = TestTempDirectory.Create("export-configured-timeout-");
+        var source = AssemblyTestHelper.EmitAssembly(temp, "Slow", "public class Slow { }");
+        var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]) { DecompilationTimeout = TimeSpan.FromMilliseconds(1) });
+
+        var result = await RunAsync(plan, expectedExitCode: 1);
+
+        Assert.Contains("configured timeout", result.Errors, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(plan.Assemblies[0].ChildPath));
+
+        var unlimited = ExportPlanner.Create(new(temp.GetPath("dump"), [source]) { DecompilationTimeout = TimeSpan.FromSeconds(180) });
+        await RunAsync(unlimited, expectedExitCode: 0);
+        Assert.True(Directory.Exists(unlimited.Assemblies[0].ChildPath));
+    }
+
     private static JsonDocument ReadDetail(string child, JsonDocument manifest, string pathProperty)
     {
         var relativePath = manifest.RootElement.GetProperty(pathProperty).GetString()!;
