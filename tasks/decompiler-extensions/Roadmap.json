@@ -1,0 +1,13 @@
+{
+  "task": "decompiler-extensions",
+  "concept": "Concept.md",
+  "status": "in_progress",
+  "items": [
+    { "id": "E1", "title": "Real-export fixes: deterministic partial output, final HintPaths, CRLF sln, runtime refs without paths, hash regression test", "owner": "sonnet-high", "status": "in_progress" },
+    { "id": "E2", "title": "Portable/embedded PDB support with id match", "owner": "sonnet-high", "status": "pending" },
+    { "id": "E3", "title": "Type maps include all type kinds", "owner": "sonnet-high", "status": "pending" },
+    { "id": "E4", "title": "--timeout option", "owner": "sonnet-high", "status": "pending" },
+    { "id": "R", "title": "Independent review E1-E4 + one fix pass", "owner": "sonnet reviewer + fixer", "status": "pending" },
+    { "id": "V", "title": "Final real export into temp/real-export, gates, confidentiality grep", "owner": "orchestrator", "status": "pending" }
+  ]
+}
