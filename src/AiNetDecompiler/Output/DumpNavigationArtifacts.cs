@@ -5,10 +5,13 @@ using AiNetDecompiler.Planning;
 
 namespace AiNetDecompiler.Output;
 
-internal sealed record PublishedAssembly(PlannedAssembly Item, string CompletionState);
+internal sealed record PublishedAssembly(PlannedAssembly Item, AssemblyState State);
 
 internal static class DumpNavigationArtifacts
 {
+    internal const string CatalogName = "assemblies.json";
+    internal const string PendingCatalogName = ".assemblies.json.tmp";
+
     private static readonly string[] Columns =
         ["name", "version", "culture", "publicKeyToken", "childRelativePath", "completionState"];
 
@@ -69,13 +72,13 @@ internal static class DumpNavigationArtifacts
         WriteNewText(Path.Combine(root, "README.md"), readme.Replace("\r\n", "\n", StringComparison.Ordinal) + "\n");
     }
 
-    internal static void WriteCatalog(DumpOwnership owner, string root, string runId, string runState,
+    internal static void WriteCatalog(DumpOwnership owner, string root, string runId, RunState runState,
         int selected, int partial, int failed, IEnumerable<PublishedAssembly> published)
     {
         var entries = published.OrderBy(entry => entry.Item.ChildRelativePath, StringComparer.Ordinal).ToArray();
         var content = new StringBuilder();
         content.Append("{\n\"schemaVersion\":1,\"runId\":").Append(JsonSerializer.Serialize(runId))
-            .Append(",\"runState\":").Append(JsonSerializer.Serialize(runState))
+            .Append(",\"runState\":").Append(JsonSerializer.Serialize(runState.ToWireString()))
             .Append(",\"selected\":").Append(selected).Append(",\"exported\":").Append(entries.Length)
             .Append(",\"partial\":").Append(partial).Append(",\"failed\":").Append(failed)
             .Append(",\n\"columns\":").Append(JsonSerializer.Serialize(Columns)).Append(",\n\"rows\":[\n");
@@ -84,15 +87,15 @@ internal static class DumpNavigationArtifacts
             var entry = entries[index];
             var identity = entry.Item.Identity;
             string[] row = [identity.Name, identity.Version, identity.Culture, identity.PublicKeyToken,
-                entry.Item.ChildRelativePath, entry.CompletionState];
+                entry.Item.ChildRelativePath, entry.State.ToWireString()];
             content.Append(JsonSerializer.Serialize(row));
             if (index < entries.Length - 1) content.Append(',');
             content.Append('\n');
         }
         content.Append("]\n}\n");
         owner.ValidateRoot();
-        var path = Path.Combine(root, "assemblies.json");
-        var pendingPath = Path.Combine(root, ".assemblies.json.tmp");
+        var path = Path.Combine(root, CatalogName);
+        var pendingPath = Path.Combine(root, PendingCatalogName);
         WriteNewText(pendingPath, content.ToString());
         PathSafety.RejectReparseAncestors(path);
         File.Move(pendingPath, path, overwrite: true);
