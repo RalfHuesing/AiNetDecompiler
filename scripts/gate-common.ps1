@@ -108,7 +108,7 @@ public sealed class GateProcessRunner
                 }
                 catch (Exception ex) when (ex is InvalidOperationException || ex is Win32Exception)
                 {
-                    // Process exited or denied module inspection while scanning orphaned test hosts.
+                    Console.Error.WriteLine($"[WARN] Could not inspect or stop process {name} (pid {proc.Id}): {ex.Message}");
                 }
                 finally { proc.Dispose(); }
             }

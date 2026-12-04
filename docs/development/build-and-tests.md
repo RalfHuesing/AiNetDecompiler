@@ -1,0 +1,51 @@
+# Build and tests
+
+Windows only, .NET 10 (`global.json`: SDK 10.0.203, `latestFeature`), PowerShell 7 for scripts. Run scripts from the repo root.
+
+## Solution layout
+
+`AiNetDecompiler.slnx`; one namespace per folder, test projects mirror the source folders.
+
+| Path | Namespace | Responsibility |
+| --- | --- | --- |
+| `src/AiNetDecompiler/` | `AiNetDecompiler` | `Program` entry point; exe `AiNetDecompiler.exe`. |
+| `src/AiNetDecompiler/CommandLine/` | `.CommandLine` | System.CommandLine parsing, `--help`, `--version`, `--doc`. |
+| `src/AiNetDecompiler/Planning/` | `.Planning` | Arguments, source discovery, filename patterns, automatic filter, plan models, layout planner. |
+| `src/AiNetDecompiler/References/` | `.References` | Assembly identity/fingerprints, reference resolver, GAC and .NET Framework candidate sources, export reference closure. |
+| `src/AiNetDecompiler/Decompilation/` | `.Decompilation` | ICSharpCode.Decompiler adapter, proven-reference resolver, project exporter and output validation. |
+| `src/AiNetDecompiler/Output/` | `.Output` | Dump ownership/marker/lock, runner and publication, catalog, README, class maps. |
+| `tests/AiNetDecompiler.Tests/` | `.Tests.<Folder>` | Fast tests (categories `Component`, `Unit`). |
+| `tests/AiNetDecompiler.IntegrationTests/` | `.IntegrationTests` | Tests against the built exe (category `Integration`); parallelization disabled. |
+| `tests/AiNetDecompiler.TestKit/` | `.TestKit` | Shared helpers: `TestTempDirectory`, `SolutionRootLocator`, `AssemblyTestHelper` (Roslyn-emitted probe assemblies). |
+
+`docs/usage.md` is embedded into the exe as resource `AiNetDecompiler.Documentation.usage.md` (`--doc guide`). `--doc topics` lists only `guide`.
+
+Repo-wide settings: `Directory.Build.props` (warnings as errors, analyzers), `Directory.Packages.props` (central package versions), `.editorconfig` (LF, analyzer severities). `.runsettings` sets the results directory.
+
+## Scripts and gates
+
+All scripts log the full console output to `temp/<name>.log` and append a row to `temp/gate-timing.csv` (`Branch,Role,Start,End,Seconds,Result`).
+
+| Script | Runs | Log | TRX |
+| --- | --- | --- | --- |
+| `scripts/build.ps1 [dotnet args]` | `dotnet build AiNetDecompiler.slnx` | `temp/build.log` | - |
+| `scripts/test-fast.ps1 [-Filter <expr>]` | `tests/AiNetDecompiler.Tests` | `temp/test-fast.log` | `TestResults/FastTests.trx` |
+| `scripts/test-integration.ps1 [-Filter <expr>]` | `tests/AiNetDecompiler.IntegrationTests` | `temp/test-integration.log` | `TestResults/IntegrationTests.trx` |
+| `scripts/test.ps1 [-Filter <expr>]` | whole solution, `-m:1` | `temp/test.log` | `TestResults/*.trx` |
+| `scripts/smoke.ps1 [-Configuration Debug\|Release] [-SkipBuild]` | build, export a generated probe DLL, check dump artifacts and dry-run | console | - |
+
+- Extra arguments pass through to `dotnet`. The test scripts add `--blame-hang --blame-hang-dump-type none --blame-hang-timeout 5m`; a hang fails the gate and lists the active tests in the log.
+- `-Filter` is a `dotnet test --filter` expression, e.g. `-Filter "Category=Unit"`.
+- `smoke.ps1` uses `temp/smoke-probe` (probe DLLs) and `temp/smoke-dump` (marked dump, replaced every run). It checks the marker, README, catalog, manifest schema 2, class maps, run log summary and that `--dry-run` leaves the dump unchanged.
+
+## Test categories
+
+- `Unit`: pure rule checks (`RepositoryRulesTests`).
+- `Component`: in-process tests of exporter parts with generated assemblies.
+- `Integration`: start `src/AiNetDecompiler/bin/<config>/net10.0/AiNetDecompiler.exe` as a process (`--help`, `--version`, `--doc`, argument errors, export, dry-run).
+
+`RepositoryRulesTests` enforces: at most 800 lines per `.cs` file; no empty or non-rethrowing catches, test hooks, `null!`/`default!`, or numbered step comments in `src/`; no mixed line endings; no system temp use in `src/`, `tests/`, `scripts/`.
+
+## Temporary files
+
+Tests, scripts and tooling write only under the gitignored `temp/` (`TestTempDirectory` creates `temp/<prefix><guid>` and deletes it on dispose). Never use the system temp directory. `temp/` and `TestResults/` are not committed.
