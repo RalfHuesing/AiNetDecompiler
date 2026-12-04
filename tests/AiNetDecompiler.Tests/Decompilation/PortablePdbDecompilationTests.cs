@@ -1,3 +1,4 @@
+using System.Reflection.PortableExecutable;
 using System.Text;
 using AiNetDecompiler.Decompilation;
 
@@ -111,6 +112,38 @@ public sealed class PortablePdbDecompilationTests
         var withClassicPdb = Decompile(assembly, temp.GetPath("stage-classic"));
 
         Assert.Equal(withoutPdb, withClassicPdb);
+    }
+
+    [Fact]
+    public void Decompile_CorruptEmbeddedPdbIsIgnored()
+    {
+        using var temp = TestTempDirectory.Create("pdb-embedded-corrupt-");
+        var assembly = AssemblyTestHelper.EmitAssemblyWithPortablePdb(temp, "Contoso.Orders", Source, embedded: true);
+        var bytes = File.ReadAllBytes(assembly);
+        using (var reader = new PEReader(new MemoryStream(bytes)))
+        {
+            var entry = reader.ReadDebugDirectory().Single(candidate => candidate.Type == DebugDirectoryEntryType.EmbeddedPortablePdb);
+            // Keep the 8 byte header (signature and size) so that the compressed body itself is what is invalid.
+            for (var offset = 8; offset < entry.DataSize; offset++) bytes[entry.DataPointer + offset] = 0xFF;
+        }
+
+        File.WriteAllBytes(assembly, bytes);
+
+        var text = Decompile(assembly, temp.GetPath("stage"));
+
+        foreach (var name in SourceNames) Assert.DoesNotContain(name, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Decompile_LockedSidecarPdbIsIgnored()
+    {
+        using var temp = TestTempDirectory.Create("pdb-sidecar-locked-");
+        var assembly = AssemblyTestHelper.EmitAssemblyWithPortablePdb(temp, "Contoso.Orders", Source, embedded: false);
+        using var locked = new FileStream(Path.ChangeExtension(assembly, ".pdb"), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var text = Decompile(assembly, temp.GetPath("stage"));
+
+        foreach (var name in SourceNames) Assert.DoesNotContain(name, text, StringComparison.Ordinal);
     }
 
     private static string Decompile(string assemblyPath, string stagingDirectory)

@@ -32,24 +32,35 @@ internal sealed class PortablePdbDebugInfoProvider : IDebugInfoProvider, IDispos
     /// <returns>The provider, or null when the assembly has no usable portable PDB. The caller disposes the provider.</returns>
     internal static PortablePdbDebugInfoProvider? TryOpen(PEReader peReader, string assemblyPath)
     {
-        var entries = peReader.ReadDebugDirectory();
-        foreach (var entry in entries)
+        MetadataReaderProvider? readerProvider = null;
+        try
         {
-            if (entry.Type == DebugDirectoryEntryType.EmbeddedPortablePdb)
-                return new(peReader.ReadEmbeddedPortablePdbDebugDirectoryData(entry), "Embedded portable PDB", assemblyPath);
-        }
+            var entries = peReader.ReadDebugDirectory();
+            foreach (var entry in entries)
+            {
+                if (entry.Type != DebugDirectoryEntryType.EmbeddedPortablePdb) continue;
+                readerProvider = peReader.ReadEmbeddedPortablePdbDebugDirectoryData(entry);
+                return new(readerProvider, "Embedded portable PDB", assemblyPath);
+            }
 
-        var sidecarPath = Path.ChangeExtension(assemblyPath, ".pdb");
-        if (!File.Exists(sidecarPath)) return null;
-        var readerProvider = TryOpenPortableImage(File.ReadAllBytes(sidecarPath), out var pdbId);
-        if (readerProvider is null) return null;
-        if (!entries.Any(entry => entry.IsPortableCodeView && MatchesCodeView(peReader, entry, pdbId)))
+            var sidecarPath = Path.ChangeExtension(assemblyPath, ".pdb");
+            if (!File.Exists(sidecarPath)) return null;
+            readerProvider = TryOpenPortableImage(File.ReadAllBytes(sidecarPath), out var pdbId);
+            if (readerProvider is null) return null;
+            if (!entries.Any(entry => entry.IsPortableCodeView && MatchesCodeView(peReader, entry, pdbId)))
+            {
+                readerProvider.Dispose();
+                return null;
+            }
+
+            return new(readerProvider, "Portable PDB", sidecarPath);
+        }
+        catch (Exception ex) when (ex is BadImageFormatException or IOException or UnauthorizedAccessException)
         {
-            readerProvider.Dispose();
+            // The PDB only improves local names: a corrupt, locked or unreadable one must not fail the assembly.
+            readerProvider?.Dispose();
             return null;
         }
-
-        return new(readerProvider, "Portable PDB", sidecarPath);
     }
 
     public IList<SequencePoint> GetSequencePoints(MethodDefinitionHandle method) => [];
