@@ -2,4 +2,9 @@
   <Folder Name="/src/">
     <Project Path="src/AiNetDecompiler/AiNetDecompiler.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AiNetDecompiler.Tests/AiNetDecompiler.Tests.csproj" />
+    <Project Path="tests/AiNetDecompiler.IntegrationTests/AiNetDecompiler.IntegrationTests.csproj" />
+    <Project Path="tests/AiNetDecompiler.TestKit/AiNetDecompiler.TestKit.csproj" />
+  </Folder>
 </Solution>

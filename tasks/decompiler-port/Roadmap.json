@@ -26,7 +26,7 @@
       "id": "P4",
       "title": "Port fast + integration tests and RepositoryRulesTests; build/test/gate scripts; smoke script",
       "owner": "sonnet-high",
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "P5",
