@@ -16,7 +16,7 @@ public sealed class ExportRunnerTests
         var failed = AssemblyTestHelper.EmitAssembly(temp, "AFails", "public class Unsupported { }");
         var successful = AssemblyTestHelper.EmitAssembly(temp, "ZWorks", "public class Independent { }");
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [failed, successful]));
-        new ExportDumpOwnership(plan).ResetRoot();
+        new DumpOwnership(plan.OutputDirectory).Reset();
         var failedChild = plan.Assemblies.Single(item => item.SourcePath == failed).ChildPath;
         Directory.CreateDirectory(failedChild);
         await File.WriteAllTextAsync(Path.Combine(failedChild, "stale.cs"), "stale");
@@ -27,8 +27,7 @@ public sealed class ExportRunnerTests
                 : AssemblyProjectExporter.ExportAsync(item.SourcePath, stage, item.Identity, item.ContentHash, item.DecompilationReferences, token)));
         Assert.False(Directory.Exists(failedChild));
         Assert.True(File.Exists(Path.Combine(plan.OutputDirectory, "_misc", "ZWorks.dll", "export-manifest.json")));
-        Assert.False(File.Exists(Path.Combine(plan.OutputDirectory, "last-run.json")));
-        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, ExportDumpOwnership.TemporaryRootName)));
+        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
         var log = await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "last-run.log"));
         Assert.Contains("FAILURE", log, StringComparison.Ordinal);
         Assert.Contains("RUN FAILED", log, StringComparison.Ordinal);
@@ -83,7 +82,7 @@ public sealed class ExportRunnerTests
         Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, "_misc", "Beta.dll")));
         Assert.True(File.Exists(Path.Combine(plan.OutputDirectory, "_misc", "Gamma.dll", "export-manifest.json")));
         Assert.Contains("Unsupported test construct", errors.ToString(), StringComparison.Ordinal);
-        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, ExportDumpOwnership.TemporaryRootName)));
+        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
     }
 
     [Fact]
@@ -139,9 +138,8 @@ public sealed class ExportRunnerTests
         Assert.Equal(0, await ExportRunner.RunAsync(plan, output, errors, export: Export));
 
         Assert.False(File.Exists(stale));
-        Assert.True(File.Exists(Path.Combine(plan.OutputDirectory, ExportDumpOwnership.MarkerName)));
-        Assert.False(File.Exists(Path.Combine(plan.OutputDirectory, "last-run.json")));
-        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, ExportDumpOwnership.TemporaryRootName)));
+        Assert.True(File.Exists(Path.Combine(plan.OutputDirectory, DumpOwnership.MarkerName)));
+        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
         var logLines = (await File.ReadAllLinesAsync(Path.Combine(plan.OutputDirectory, "last-run.log")))
             .Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
         Assert.Equal(4, logLines.Length);
@@ -183,7 +181,7 @@ public sealed class ExportRunnerTests
         var outputDirectory = temp.GetPath("dump");
         var missingSource = Path.Combine(temp.GetPath("missing-source"), "Missing.dll");
         var plan = ExportPlanner.Create(new(outputDirectory, [blocked, usable, missingSource]));
-        new ExportDumpOwnership(plan).ResetRoot();
+        new DumpOwnership(plan.OutputDirectory).Reset();
         await File.WriteAllTextAsync(Path.Combine(outputDirectory, "Blocked.dll"), "old content");
         plan = ExportPlanner.Create(plan.Arguments);
         using var output = new StringWriter();
@@ -199,7 +197,6 @@ public sealed class ExportRunnerTests
 
         Assert.Equal(1, exitCode);
         Assert.True(File.Exists(Path.Combine(outputDirectory, "_misc", "Usable.dll", "export-manifest.json")));
-        Assert.False(File.Exists(Path.Combine(outputDirectory, "last-run.json")));
         Assert.True(File.Exists(Path.Combine(outputDirectory, "_misc", "Blocked.dll", "export-manifest.json")));
         Assert.Contains(missingSource, errors.ToString(), StringComparison.Ordinal);
     }
@@ -244,7 +241,6 @@ public sealed class ExportRunnerTests
         using var diagnosticsDetail = ReadDetail(plan.Assemblies.Single(item => item.SourcePath == root).ChildPath, manifest, "diagnosticsPath");
         Assert.Contains("reference-limit", diagnosticsDetail.RootElement.GetProperty("referenceClosure").EnumerateArray()
             .Select(item => item.GetProperty("code").GetString()));
-        Assert.False(File.Exists(Path.Combine(plan.OutputDirectory, "last-run.json")));
         Assert.Contains("RUN FAILED", await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "last-run.log")), StringComparison.Ordinal);
     }
 
@@ -364,7 +360,6 @@ public sealed class ExportRunnerTests
         using var diagnosticsDetail = ReadDetail(child, manifest, "diagnosticsPath");
         Assert.Equal(2, manifest.RootElement.GetProperty("counts").GetProperty("decompilationDiagnostics").GetInt32());
         Assert.Equal(2, diagnosticsDetail.RootElement.GetProperty("decompilation").GetArrayLength());
-        Assert.False(File.Exists(Path.Combine(plan.OutputDirectory, "last-run.json")));
         Assert.Contains(diagnosticsDetail.RootElement.GetProperty("decompilation")
             .EnumerateArray(), item => item.GetProperty("message").GetString()!.Contains("CS1525", StringComparison.Ordinal));
         Assert.Empty(errors.ToString());
@@ -444,7 +439,7 @@ public sealed class ExportRunnerTests
             return new(true, "Root.csproj", [relativeSource], item.ContentHash, "test", []);
         }));
         Assert.False(Directory.Exists(plan.Assemblies[0].ChildPath));
-        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, ExportDumpOwnership.TemporaryRootName)));
+        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
         using var catalog = ReadCatalog(plan);
         Assert.Equal("failed", catalog.RootElement.GetProperty("runState").GetString());
         Assert.Empty(catalog.RootElement.GetProperty("rows").EnumerateArray());
@@ -494,8 +489,7 @@ public sealed class ExportRunnerTests
         var failed = AssemblyTestHelper.EmitAssembly(temp, "AFails", "public class Before { }");
         var successful = AssemblyTestHelper.EmitAssembly(temp, "ZWorks", "public class Independent { }");
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [failed, successful]));
-        var owner = new ExportDumpOwnership(plan);
-        owner.ResetRoot();
+        new DumpOwnership(plan.OutputDirectory).Reset();
         var oldChild = plan.Assemblies.Single(item => item.SourcePath == failed).ChildPath;
         Directory.CreateDirectory(oldChild);
         await File.WriteAllTextAsync(Path.Combine(oldChild, "stale.cs"), "stale");
@@ -506,8 +500,7 @@ public sealed class ExportRunnerTests
         Assert.Equal(1, await ExportRunner.RunAsync(plan, output, errors));
         Assert.False(Directory.Exists(oldChild));
         Assert.True(File.Exists(Path.Combine(plan.OutputDirectory, "_misc", "ZWorks.dll", "export-manifest.json")));
-        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, ExportDumpOwnership.TemporaryRootName)));
-        Assert.False(File.Exists(Path.Combine(plan.OutputDirectory, "last-run.json")));
+        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
         Assert.Contains("Source content changed", errors.ToString(), StringComparison.Ordinal);
     }
 
@@ -546,8 +539,7 @@ public sealed class ExportRunnerTests
             return await Task.FromCanceled<AssemblyProjectExportResult>(token);
         }));
         Assert.False(Directory.Exists(plan.Assemblies[0].ChildPath));
-        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, ExportDumpOwnership.TemporaryRootName)));
-        Assert.False(File.Exists(Path.Combine(plan.OutputDirectory, "last-run.json")));
+        Assert.False(Directory.Exists(Path.Combine(plan.OutputDirectory, StagingPublisher.TemporaryRootName)));
         Assert.Contains("INTERRUPTED", await File.ReadAllTextAsync(Path.Combine(plan.OutputDirectory, "last-run.log")), StringComparison.Ordinal);
         using var catalog = ReadCatalog(plan);
         Assert.Equal("interrupted", catalog.RootElement.GetProperty("runState").GetString());

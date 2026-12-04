@@ -12,7 +12,7 @@ internal static class DumpNavigationArtifacts
     private static readonly string[] Columns =
         ["name", "version", "culture", "publicKeyToken", "childRelativePath", "completionState"];
 
-    internal static void WriteReadme(ExportDumpOwnership owner, string root)
+    internal static void WriteReadme(DumpOwnership owner, string root)
     {
         const string readme = """
             # Assembly source dump
@@ -65,11 +65,11 @@ internal static class DumpNavigationArtifacts
 
             This marked directory is disposable and fully replaced on every export. Temporary files and stages are not published exports. Keep your own files elsewhere.
             """;
-        owner.ValidateRootPreflight();
+        owner.ValidateRoot();
         WriteNewText(Path.Combine(root, "README.md"), readme.Replace("\r\n", "\n", StringComparison.Ordinal) + "\n");
     }
 
-    internal static void WriteCatalog(ExportDumpOwnership owner, string root, string runId, string runState,
+    internal static void WriteCatalog(DumpOwnership owner, string root, string runId, string runState,
         int selected, int partial, int failed, IEnumerable<PublishedAssembly> published)
     {
         var entries = published.OrderBy(entry => entry.Item.ChildRelativePath, StringComparer.Ordinal).ToArray();
@@ -90,7 +90,7 @@ internal static class DumpNavigationArtifacts
             content.Append('\n');
         }
         content.Append("]\n}\n");
-        owner.ValidateRootPreflight();
+        owner.ValidateRoot();
         var path = Path.Combine(root, "assemblies.json");
         var pendingPath = Path.Combine(root, ".assemblies.json.tmp");
         WriteNewText(pendingPath, content.ToString());

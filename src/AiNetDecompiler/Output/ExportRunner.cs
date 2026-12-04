@@ -29,20 +29,20 @@ internal static class ExportRunner
         export ??= (item, stage, token) => AssemblyProjectExporter.ExportAsync(item.SourcePath, stage,
             item.Identity, item.ContentHash, item.DecompilationReferences, token);
 
-        var owner = new ExportDumpOwnership(plan);
-        using var runLock = owner.AcquireRunLock();
-        owner.ResetRoot();
-        owner.CreateTemporaryRoot();
+        var ownership = new DumpOwnership(plan.OutputDirectory);
+        var staging = new StagingPublisher(ownership, plan);
+        using var runLock = RunLock.Acquire(plan.OutputDirectory);
+        ownership.Reset();
+        staging.CreateTemporaryRoot();
         var temporaryCleanupAttempted = false;
         try
         {
-            owner.ValidateLogPath();
-            await using var logStream = new FileStream(Path.Combine(plan.OutputDirectory, "last-run.log"),
+            await using var logStream = new FileStream(Path.Combine(plan.OutputDirectory, DumpOwnership.RunLogName),
                 FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             await using var log = new StreamWriter(logStream, new UTF8Encoding(false)) { AutoFlush = true };
             using var logGate = new SemaphoreSlim(1, 1);
 
-            var run = new RunContext(plan, owner, new RunReporter(log, logGate, output, errors),
+            var run = new RunContext(plan, ownership, staging, new RunReporter(log, logGate, output, errors),
                 Guid.NewGuid().ToString("N"), degree);
             var childPaths = await StartRunAsync(run).ConfigureAwait(false);
             var outcome = await ExportAssembliesAsync(run, childPaths, export, cancellationToken).ConfigureAwait(false);
@@ -54,15 +54,15 @@ internal static class ExportRunner
         }
         finally
         {
-            if (!temporaryCleanupAttempted) owner.DeleteTemporaryRoot();
+            if (!temporaryCleanupAttempted) staging.DeleteTemporaryRoot();
         }
     }
 
     private static async Task<IReadOnlyDictionary<string, string>> StartRunAsync(RunContext run)
     {
         var plan = run.Plan;
-        DumpNavigationArtifacts.WriteReadme(run.Owner, plan.OutputDirectory);
-        DumpNavigationArtifacts.WriteCatalog(run.Owner, plan.OutputDirectory, run.RunId, "running", run.Count, 0, 0, []);
+        DumpNavigationArtifacts.WriteReadme(run.Ownership, plan.OutputDirectory);
+        DumpNavigationArtifacts.WriteCatalog(run.Ownership, plan.OutputDirectory, run.RunId, "running", run.Count, 0, 0, []);
         var childPaths = plan.Assemblies.ToDictionary(item => item.SourcePath, item => item.ChildRelativePath,
             StringComparer.OrdinalIgnoreCase);
         await run.Reporter.WriteOutputAsync($"RUN START selected={run.Count} workers={run.Workers}").ConfigureAwait(false);
@@ -81,7 +81,7 @@ internal static class ExportRunner
         CancellationToken cancellationToken)
     {
         var plan = run.Plan;
-        var owner = run.Owner;
+        var staging = run.Staging;
         var count = run.Count;
         var runId = run.RunId;
         var blocked = plan.Issues.Where(issue => issue.BlocksAssembly && issue.SourcePath is not null)
@@ -110,8 +110,7 @@ internal static class ExportRunner
                 string? stage = null;
                 try
                 {
-                    stage = owner.CreateStagingPath();
-                    owner.ValidateStagingPath(stage);
+                    stage = staging.CreateStagingPath();
                     Directory.CreateDirectory(stage);
                     token.ThrowIfCancellationRequested();
                     var result = await export(item, stage, token).ConfigureAwait(false);
@@ -123,7 +122,7 @@ internal static class ExportRunner
                             : details);
                     }
 
-                    owner.ValidateStagingPath(stage);
+                    staging.ValidateStagingPath(stage);
                     AssemblyProjectExporter.ValidateArtifacts(stage, result.ProjectRelativePath, result.SourceRelativePaths);
                     WriteSolution(stage, result.ProjectRelativePath);
                     var state = IsPartial(item, result) ? "partial" : "complete";
@@ -133,15 +132,15 @@ internal static class ExportRunner
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
-                    var cleanup = stage is null ? null : TryDeleteStaging(owner, stage);
-                    var message = cleanup is null ? "Export interrupted." : $"Export interrupted; {cleanup}";
+                    var cleanup = stage is null ? null : TryDeleteStaging(staging, stage);
+                    var message = cleanup is null ? "Export interrupted.": $"Export interrupted; {cleanup}";
                     results[index] = new(item, null, "failed", message, []);
                     await run.Reporter.WriteErrorAsync($"FAILURE {label}: {ShortMessage(message)}").ConfigureAwait(false);
                     throw;
                 }
                 catch (Exception exception) when (AssemblyProjectExporter.IsRecoverableFailure(exception))
                 {
-                    var cleanup = stage is null ? null : TryDeleteStaging(owner, stage);
+                    var cleanup = stage is null ? null : TryDeleteStaging(staging, stage);
                     var message = cleanup is null ? exception.Message : $"{exception.Message}; {cleanup}";
                     results[index] = new(item, null, "failed", message, []);
                     await run.Reporter.WriteErrorAsync($"FAILURE {label}: {ShortMessage(message)}").ConfigureAwait(false);
@@ -170,8 +169,7 @@ internal static class ExportRunner
             if (result?.StagePath is not { } stage) continue;
             try
             {
-                run.Owner.ValidateStagingPath(stage);
-                run.Owner.PublishStaging(stage, result.Item.ChildPath);
+                run.Staging.Publish(stage, result.Item.ChildPath);
                 await run.Reporter.WriteOutputAsync($"PUBLISHED [{index + 1}/{run.Count}] {ShortPath(result.Item.ChildPath)} ({result.State})")
                     .ConfigureAwait(false);
             }
@@ -187,7 +185,7 @@ internal static class ExportRunner
     private static async Task<string?> DeleteTemporaryRootAsync(RunContext run)
     {
         string? cleanupFailure = null;
-        try { run.Owner.DeleteTemporaryRoot(); }
+        try { run.Staging.DeleteTemporaryRoot(); }
         catch (Exception exception) when (AssemblyProjectExporter.IsRecoverableFailure(exception))
         {
             cleanupFailure = exception.Message;
@@ -210,9 +208,9 @@ internal static class ExportRunner
         var exported = results.Count(result => result?.State is "complete" or "partial");
         var partial = results.Count(result => result?.State == "partial");
         var published = results.OfType<WorkResult>().Where(result => result.State is "complete" or "partial").ToArray();
-        DumpClassMaps.Write(run.Owner, plan.OutputDirectory, published.SelectMany(result => result.Classes ?? []));
+        DumpClassMaps.Write(run.Ownership, plan.OutputDirectory, published.SelectMany(result => result.Classes ?? []));
         var stateLabel = interrupted ? "RUN INTERRUPTED" : failed > 0 ? "RUN FAILED" : "RUN COMPLETE";
-        DumpNavigationArtifacts.WriteCatalog(run.Owner, plan.OutputDirectory, run.RunId,
+        DumpNavigationArtifacts.WriteCatalog(run.Ownership, plan.OutputDirectory, run.RunId,
             interrupted ? "interrupted" : failed > 0 ? "failed" : "complete", run.Count, partial, failed,
             published.Select(result => new PublishedAssembly(result.Item, result.State)));
         await run.Reporter.WriteOutputAsync($"{stateLabel} exported={exported} partial={partial} failed={failed}").ConfigureAwait(false);
@@ -223,17 +221,17 @@ internal static class ExportRunner
         !result.IsComplete || !item.Closure.IsComplete || result.Diagnostics.Count > 0
         || item.Closure.References.Any(reference => !reference.Resolved);
 
-    private static string? TryDeleteStaging(ExportDumpOwnership owner, string stage)
+    private static string? TryDeleteStaging(StagingPublisher staging, string stage)
     {
         try
         {
-            owner.DeleteStaging(stage);
+            staging.DeleteStaging(stage);
             return null;
         }
         catch (Exception exception) when (AssemblyProjectExporter.IsRecoverableFailure(exception))
         {
             // Continue only while the root, temporary marker, and remaining stage tree still validate.
-            owner.ValidateStagingPath(stage);
+            staging.ValidateStagingPath(stage);
             return $"staging cleanup failed: {ShortMessage(exception.Message)}";
         }
     }
@@ -343,7 +341,8 @@ internal static class ExportRunner
 
     private sealed record ExportOutcome(WorkResult?[] Results, bool Interrupted, string? RunFailure);
 
-    private sealed record RunContext(ExportPlan Plan, ExportDumpOwnership Owner, RunReporter Reporter, string RunId, int Workers)
+    private sealed record RunContext(ExportPlan Plan, DumpOwnership Ownership, StagingPublisher Staging,
+        RunReporter Reporter, string RunId, int Workers)
     {
         internal int Count => Plan.Assemblies.Count;
     }

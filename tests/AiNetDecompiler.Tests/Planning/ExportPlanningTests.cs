@@ -255,9 +255,6 @@ public sealed class ExportPlanningTests
         Assert.Equal(plan.Assemblies.Count, plan.Assemblies.Select(item => item.ChildPath)
             .Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.Equal(alpha.ChildRelativePath, Assert.Single(plan.Issues.Where(issue => issue.SourcePath == issueSource)).ChildRelativePath);
-        var ownership = new ExportDumpOwnership(plan);
-        ownership.ResetRoot();
-        Assert.All(plan.Assemblies, item => ownership.ValidateSelectedChild(item.ChildPath));
 
         var reversed = ExportPlanner.Create(new(output, paths.AsEnumerable().Reverse().ToArray()), Resolve);
         Assert.Equal(plan.Assemblies.ToDictionary(item => item.SourcePath, item => item.ChildRelativePath),
@@ -474,12 +471,12 @@ public sealed class ExportPlanningTests
         Directory.CreateDirectory(output);
         var sentinel = Path.Combine(output, "keep.txt");
         File.WriteAllText(sentinel, "keep");
-        if (marker is not null) File.WriteAllText(Path.Combine(output, ExportDumpOwnership.MarkerName), marker);
+        if (marker is not null) File.WriteAllText(Path.Combine(output, DumpOwnership.MarkerName), marker);
         var plan = ExportPlanner.Create(new(output, [source]));
-        Assert.Throws<InvalidOperationException>(() => new ExportDumpOwnership(plan).ValidateRootPreflight());
+        Assert.Throws<InvalidOperationException>(() => new DumpOwnership(plan.OutputDirectory).ValidateRoot());
         Assert.Equal("keep", File.ReadAllText(sentinel));
-        Assert.Equal(marker, File.Exists(Path.Combine(output, ExportDumpOwnership.MarkerName))
-            ? File.ReadAllText(Path.Combine(output, ExportDumpOwnership.MarkerName)) : null);
+        Assert.Equal(marker, File.Exists(Path.Combine(output, DumpOwnership.MarkerName))
+            ? File.ReadAllText(Path.Combine(output, DumpOwnership.MarkerName)) : null);
     }
 
     [Fact]

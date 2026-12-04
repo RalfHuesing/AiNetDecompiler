@@ -45,11 +45,11 @@ internal static class DumpClassMaps
         return entries.ToArray();
     }
 
-    internal static void Write(ExportDumpOwnership owner, string root, IEnumerable<DumpClassEntry> entries)
+    internal static void Write(DumpOwnership owner, string root, IEnumerable<DumpClassEntry> entries)
     {
         var ordered = entries.Distinct().OrderBy(entry => entry.Namespace, StringComparer.Ordinal)
             .ThenBy(entry => entry.Symbol, StringComparer.Ordinal).ThenBy(entry => entry.SourcePath, StringComparer.Ordinal).ToArray();
-        owner.ValidateRootPreflight();
+        owner.ValidateRoot();
         WriteMap(Path.Combine(root, "namespace-map.md"), "Namespace map", writer =>
         {
             foreach (var group in ordered.GroupBy(entry => entry.Namespace))
@@ -60,7 +60,7 @@ internal static class DumpClassMaps
                 foreach (var entry in group) WriteEntry(writer, entry);
             }
         });
-        owner.ValidateRootPreflight();
+        owner.ValidateRoot();
         WriteMap(Path.Combine(root, "symbol-map.md"), "Class symbol map", writer =>
         {
             foreach (var entry in ordered.OrderBy(entry => entry.Symbol, StringComparer.Ordinal)

@@ -13,8 +13,8 @@ Windows only, .NET 10 (`global.json`: SDK 10.0.203, `latestFeature`), PowerShell
 | `src/AiNetDecompiler/Planning/` | `.Planning` | Arguments, source discovery, filename patterns, automatic filter, plan models, layout planner. |
 | `src/AiNetDecompiler/References/` | `.References` | Assembly identity/fingerprints, reference resolver (depth 128, 4096 nodes), GAC and .NET Framework candidate sources, export reference closure. |
 | `src/AiNetDecompiler/Decompilation/` | `.Decompilation` | `AssemblyDecompiler` (180 s timeout, injectable `IProjectDecompiler`), ICSharpCode.Decompiler project decompiler, proven-reference resolver, project exporter and output validation. |
-| `src/AiNetDecompiler/Output/` | `.Output` | Dump ownership/marker/lock, runner and publication, catalog, README, class maps. |
-| `src/AiNetDecompiler/FileSystem/` | `.FileSystem` | `PathSafety`: containment and reparse-point checks shared by Planning, Decompilation, Output. |
+| `src/AiNetDecompiler/Output/` | `.Output` | `DumpOwnership` (marker, reset), `RunLock`, `StagingPublisher` (temporary root, stages, publication), `ExportRunner`, catalog, README, class maps. |
+| `src/AiNetDecompiler/FileSystem/` | `.FileSystem` | `PathSafety` (containment, reparse points), `OwnedTree` (checked deletion), `TransientIo` (bounded retry of rename/delete on sharing violations). |
 | `src/AiNetDecompiler/Diagnostics/` | `.Diagnostics` | `DiagnosticCodes`: the diagnostic code strings written to `diagnostics.json`. |
 | `tests/AiNetDecompiler.Tests/` | `.Tests.<Folder>` | Fast tests (categories `Component`, `Unit`). |
 | `tests/AiNetDecompiler.IntegrationTests/` | `.IntegrationTests` | Tests against the built exe (category `Integration`); parallelization disabled. |

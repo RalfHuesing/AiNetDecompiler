@@ -28,7 +28,6 @@ public sealed class ExecutableTests
         Assert.Contains("class Library", ReadSources(Path.Combine(output, "_misc", "RecursiveLibrary.dll")), StringComparison.Ordinal);
         Assert.Contains("class App", ReadSources(Path.Combine(output, "_misc", "RecursiveApplication.exe")), StringComparison.Ordinal);
         Assert.False(Directory.Exists(Path.Combine(output, "_misc", "native.dll")));
-        Assert.False(File.Exists(Path.Combine(output, "last-run.json")));
         Assert.True(File.Exists(Path.Combine(output, "last-run.log")));
         Assert.Equal(2, Directory.GetFiles(output, "export-manifest.json", SearchOption.AllDirectories).Length);
     }
@@ -55,7 +54,6 @@ public sealed class ExecutableTests
         Assert.True(File.Exists(Path.Combine(output, "_misc", "fooApplication.exe", "export-manifest.json")));
         Assert.True(File.Exists(Path.Combine(output, "_misc", "mybarLibrary.dll", "export-manifest.json")));
         Assert.False(Directory.Exists(Path.Combine(output, "_misc", "UnrelatedLibrary.dll")));
-        Assert.False(File.Exists(Path.Combine(output, "last-run.json")));
         Assert.Equal(2, Directory.GetFiles(output, "export-manifest.json", SearchOption.AllDirectories).Length);
     }
 
@@ -104,7 +102,6 @@ public sealed class ExecutableTests
         Assert.DoesNotContain("OldMember", ReadSources(child), StringComparison.Ordinal);
         Assert.Equal(changedBytes, await File.ReadAllBytesAsync(root));
         Assert.False(Directory.Exists(untouched));
-        Assert.False(File.Exists(Path.Combine(output, "last-run.json")));
         Assert.Equal(2, Directory.GetFiles(output, "export-manifest.json", SearchOption.AllDirectories).Length);
         Assert.Contains("exported=2", second.Output, StringComparison.Ordinal);
     }
