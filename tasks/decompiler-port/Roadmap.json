@@ -39,7 +39,8 @@
       "title": "Review checkpoint 1 (P2-P5): independent review + one fix pass; max 2 rounds",
       "owner": "sonnet-high reviewer + sonnet-high fixer",
       "status": "in_progress",
-      "round": 1
+      "round": 2,
+      "notes": "Round 1: 15 findings fixed (01f529d, 4a893f8, e4eab92); tests 142 -> 187. Open: Runner_PublishesAssemblyIntoOwnerSubdirectoryBasedOnDottedStem failed once (exit 1), not reproduced in 11 runs. Round 2: full independent audit, last round."
     },
     {
       "id": "P6",

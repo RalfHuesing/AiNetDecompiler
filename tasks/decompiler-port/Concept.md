@@ -28,7 +28,9 @@ Successor of `C:\Daten\Entwicklung\Ralf\AiNetCodeNavigator` (read-only source fo
 
 - Review checkpoints: after P5 (code, tests, docs) and after P6 (tooling).
 - Each checkpoint: one independent review subagent (fresh context, gets diff + concept, not the implementer's conclusions), then one fix pass for confirmed findings.
-- Loop guard: at most 2 review/fix rounds per checkpoint. A second round only re-checks the fixes. Remaining findings after round 2 go to the final report as open issues instead of another round.
+- Loop guard: at most 2 review/fix rounds per checkpoint. Remaining findings after round 2 go to the final report as open issues instead of another round.
+- R1 round 2 is a full independent audit (fresh reviewer, focus: clarity of intent, design, coverage), because round 1 found substantial gaps. It also verifies the round-1 fixes.
+- Internal 1:1 fidelity is not required (user, 2026-12-04): clear intent and improvements are welcome. Stable: external CLI contract (options, exit codes, stream semantics, dump layout, marker, JSON schemas and diagnostic code values, class map format).
 - Namespaces: one per folder, folder = responsibility (CommandLine, Planning, References, Decompilation, Output).
 
 ## Non-goals
