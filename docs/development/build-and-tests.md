@@ -36,6 +36,7 @@ All scripts log the full console output to `temp/<name>.log` and append a row to
 | `scripts/test.ps1 [-Filter <expr>] [-TimeoutMinutes 30]` | whole solution, `-m:1` | `temp/test.log` | `TestResults/*.trx` |
 | `scripts/smoke.ps1 [-Configuration Debug\|Release] [-SkipBuild] [-ExporterTimeoutSeconds 120]` | build, export a generated probe DLL, check dump artifacts and dry-run | `temp/smoke.log` | - |
 
+- `deploy.ps1` and `release.ps1` (not gates) are documented in [release.md](release.md).
 - Extra arguments pass through to `dotnet`. The test scripts add `--blame-hang --blame-hang-dump-type none --blame-hang-timeout 5m`; a hang fails the gate and lists the active tests in the log.
 - A `dotnet` run that exceeds `-TimeoutMinutes` is killed with its process tree and fails the gate.
 - A test gate that executed zero tests (for example a filter matching nothing) fails.
