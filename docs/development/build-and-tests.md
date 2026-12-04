@@ -22,7 +22,7 @@ Windows only, .NET 10 (`global.json`: SDK 10.0.203, `latestFeature`), PowerShell
 
 `docs/usage.md` is embedded into the exe as resource `AiNetDecompiler.Documentation.usage.md` (`--doc guide`). `--doc topics` lists only `guide`.
 
-Repo-wide settings: `Directory.Build.props` (warnings as errors, analyzers), `Directory.Packages.props` (central package versions), `.editorconfig` (LF, analyzer severities). `.runsettings` sets the results directory.
+Repo-wide settings: `Directory.Build.props` (warnings as errors, analyzers), `Directory.Packages.props` (central package versions), `.editorconfig` (LF, analyzer severities).
 
 ## Scripts and gates
 
@@ -30,15 +30,17 @@ All scripts log the full console output to `temp/<name>.log` and append a row to
 
 | Script | Runs | Log | TRX |
 | --- | --- | --- | --- |
-| `scripts/build.ps1 [dotnet args]` | `dotnet build AiNetDecompiler.slnx` | `temp/build.log` | - |
-| `scripts/test-fast.ps1 [-Filter <expr>]` | `tests/AiNetDecompiler.Tests` | `temp/test-fast.log` | `TestResults/FastTests.trx` |
-| `scripts/test-integration.ps1 [-Filter <expr>]` | `tests/AiNetDecompiler.IntegrationTests` | `temp/test-integration.log` | `TestResults/IntegrationTests.trx` |
-| `scripts/test.ps1 [-Filter <expr>]` | whole solution, `-m:1` | `temp/test.log` | `TestResults/*.trx` |
+| `scripts/build.ps1 [-TimeoutMinutes 10] [dotnet args]` | `dotnet build AiNetDecompiler.slnx` | `temp/build.log` | - |
+| `scripts/test-fast.ps1 [-Filter <expr>] [-TimeoutMinutes 30]` | `tests/AiNetDecompiler.Tests` | `temp/test-fast.log` | `TestResults/FastTests.trx` |
+| `scripts/test-integration.ps1 [-Filter <expr>] [-TimeoutMinutes 30]` | `tests/AiNetDecompiler.IntegrationTests` | `temp/test-integration.log` | `TestResults/IntegrationTests.trx` |
+| `scripts/test.ps1 [-Filter <expr>] [-TimeoutMinutes 30]` | whole solution, `-m:1` | `temp/test.log` | `TestResults/*.trx` |
 | `scripts/smoke.ps1 [-Configuration Debug\|Release] [-SkipBuild] [-ExporterTimeoutSeconds 120]` | build, export a generated probe DLL, check dump artifacts and dry-run | `temp/smoke.log` | - |
 
 - Extra arguments pass through to `dotnet`. The test scripts add `--blame-hang --blame-hang-dump-type none --blame-hang-timeout 5m`; a hang fails the gate and lists the active tests in the log.
+- A `dotnet` run that exceeds `-TimeoutMinutes` is killed with its process tree and fails the gate.
+- A test gate that executed zero tests (for example a filter matching nothing) fails.
 - `-Filter` is a `dotnet test --filter` expression, e.g. `-Filter "Category=Unit"`.
-- `smoke.ps1` uses `temp/smoke-probe` (probe DLLs) and `temp/smoke-dump` (marked dump, replaced every run). It checks the marker, README, catalog, manifest schema 2, class maps, run log summary and that `--dry-run` leaves the dump unchanged. Each exporter run is killed and the gate fails after `-ExporterTimeoutSeconds`.
+- `smoke.ps1` uses `temp/smoke-probe` (probe DLLs) and `temp/smoke-dump` (marked dump, replaced every run). It checks the marker, README, catalog, manifest schema 2, class maps, a `complete` dependency-free probe export with no diagnostics, the run log summary and that `--dry-run` leaves the dump unchanged. Each exporter run is killed and the gate fails after `-ExporterTimeoutSeconds`.
 
 ## Test categories
 

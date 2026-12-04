@@ -12,6 +12,8 @@
 [CmdletBinding()]
 param(
     [string]$Filter = '',
+    [ValidateRange(1, 240)]
+    [int]$TimeoutMinutes = 30,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$AdditionalArgs
 )
@@ -28,6 +30,7 @@ Invoke-TestGate `
     -TargetRelativePath 'AiNetDecompiler.slnx' `
     -LogFileName 'test.log' `
     -ExitCode ([ref]$gateExitCode) `
+    -TimeoutMinutes $TimeoutMinutes `
     -SequentialProjects `
     -Filter $Filter `
     -AdditionalArgs $AdditionalArgs

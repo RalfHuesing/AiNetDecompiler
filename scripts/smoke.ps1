@@ -109,19 +109,16 @@ namespace SmokeFixture
         $null = Assert-DumpFile $dumpDirectory $relativePath
     }
     $runLog = Get-Content -LiteralPath (Join-Path $dumpDirectory 'last-run.log')
-    if ($runLog[-1] -notmatch '^RUN COMPLETE exported=1 partial=([01]) failed=0$') {
-        throw "Expected one published export and no failures; final run log line: $($runLog[-1])"
+    if ($runLog[-1] -ne 'RUN COMPLETE exported=1 partial=0 failed=0') {
+        throw "Expected one complete export and no failures; final run log line: $($runLog[-1])"
     }
-    $partialCount = [int]$Matches[1]
     $manifestFiles = @(Get-ChildItem -LiteralPath $dumpDirectory -Filter 'export-manifest.json' -File -Recurse)
     if ($manifestFiles.Count -ne 1) { throw "Expected one published manifest, found $($manifestFiles.Count)." }
     $manifest = Get-Content -LiteralPath $manifestFiles[0].FullName -Raw | ConvertFrom-Json
     if ($manifest.schemaVersion -ne 2 -or $manifest.identity.name -ne $probeAssemblyName -or
-        $manifest.completionState -notin @('complete', 'partial')) {
-        throw 'Expected the managed probe export with complete or partial state.'
+        $manifest.completionState -ne 'complete') {
+        throw 'Expected the dependency-free managed probe export with state complete.'
     }
-    $expectedPartialCount = if ($manifest.completionState -eq 'partial') { 1 } else { 0 }
-    if ($partialCount -ne $expectedPartialCount) { throw 'Run log partial count differs from the manifest state.' }
     $childDirectory = [IO.Path]::GetDirectoryName($manifestFiles[0].FullName)
     $expectedManifestPath = Assert-DumpFile $dumpDirectory ($manifest.childRelativePath + '/export-manifest.json')
     if ($expectedManifestPath -ne $manifestFiles[0].FullName) { throw 'Manifest childRelativePath does not identify its published directory.' }
@@ -149,9 +146,7 @@ namespace SmokeFixture
         $manifest.counts.decompilationDiagnostics -ne @($diagnosticDetails.decompilation).Count) {
         throw 'Diagnostic counts differ from diagnostics.json.'
     }
-    if ($expectedPartialCount -eq 0 -and $diagnostics.Count -gt 0) {
-        throw 'Complete output must not contain diagnostics.'
-    }
+    if ($diagnostics.Count -gt 0) { throw 'Complete output must not contain diagnostics.' }
     $searchableFile = @($sourceFiles | Where-Object { [IO.Path]::GetFileName($_) -eq 'ProbeRecord.cs' })
     if ($searchableFile.Count -ne 1) { throw 'Expected one listed ProbeRecord.cs file for targeted navigation.' }
     $searchablePath = Assert-DumpFile $childDirectory $searchableFile[0]
@@ -176,7 +171,7 @@ namespace SmokeFixture
     if ($catalog.schemaVersion -ne 1 -or $catalog.runState -ne 'complete' -or
         $catalog.runId -ne $manifest.runId -or @($catalog.rows).Count -ne 1 -or
         $catalog.selected -ne 1 -or $catalog.exported -ne 1 -or
-        $catalog.partial -ne $partialCount -or $catalog.failed -ne 0) {
+        $catalog.partial -ne 0 -or $catalog.failed -ne 0) {
         throw 'Catalog must contain exactly the published assembly from this run.'
     }
     $row = $catalog.rows[0]
@@ -207,16 +202,6 @@ namespace SmokeFixture
     })
     if (@(Compare-Object $dumpSnapshot $afterPreview).Count -ne 0) { throw 'Dry-run modified the existing dump.' }
     Write-SmokeLog '[PASS] Named selection, case-insensitive exclusions, and dry-run dump preservation'
-    if ($diagnostics.Count -gt 0) {
-        Write-SmokeLog "[NOTE] Partial output: $($diagnostics.Count) recorded limitations; read diagnostics.json before relying on source completeness."
-        $diagnostics | Select-Object -First 3 | ForEach-Object {
-            $message = ($_.message -replace '\s+', ' ').Trim()
-            if ($message.Length -gt 240) { $message = $message.Substring(0, 237) + '...' }
-            Write-SmokeLog "  $($_.code): $message"
-        }
-    } elseif ($manifest.completionState -eq 'partial') {
-        Write-SmokeLog '[NOTE] Partial output without diagnostic entries; inspect dependencies.json and completionState before relying on source completeness.'
-    }
     Write-SmokeLog "[INFO] Dump: $dumpDirectory"
     Write-SmokeLog '[INFO] Representative source paths:'
     $sourceFiles | Where-Object { (Get-Item -LiteralPath (Join-Path $childDirectory $_)).Length -gt 0 } |

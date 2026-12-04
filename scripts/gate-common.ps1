@@ -26,15 +26,16 @@ public sealed class GateProcessRunner
     private readonly BlockingCollection<string> _lines = new BlockingCollection<string>();
     private readonly Task<int> _completion;
 
-    private GateProcessRunner(Process process, string logPath, string repoRoot, DateTime startLocal, bool cleanupTestProcesses)
+    private GateProcessRunner(Process process, string logPath, string repoRoot, DateTime startLocal, bool cleanupTestProcesses, TimeSpan timeout)
     {
-        _completion = Task.Run(() => RunCore(process, logPath, repoRoot, startLocal, cleanupTestProcesses));
+        _completion = Task.Run(() => RunCore(process, logPath, repoRoot, startLocal, cleanupTestProcesses, timeout));
     }
 
     public BlockingCollection<string> Lines => _lines;
+    public bool TimedOut { get; private set; }
     public int WaitForExitCode() => _completion.GetAwaiter().GetResult();
 
-    public static GateProcessRunner Start(string fileName, string[] arguments, string logPath, string repoRoot, bool cleanupTestProcesses)
+    public static GateProcessRunner Start(string fileName, string[] arguments, string logPath, string repoRoot, bool cleanupTestProcesses, TimeSpan timeout)
     {
         var encoding = Console.OutputEncoding;
         var psi = new ProcessStartInfo
@@ -51,10 +52,10 @@ public sealed class GateProcessRunner
 
         var startLocal = DateTime.Now;
         var process = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to start '{fileName}'.");
-        return new GateProcessRunner(process, logPath, repoRoot, startLocal, cleanupTestProcesses);
+        return new GateProcessRunner(process, logPath, repoRoot, startLocal, cleanupTestProcesses, timeout);
     }
 
-    private int RunCore(Process process, string logPath, string repoRoot, DateTime startLocal, bool cleanupTestProcesses)
+    private int RunCore(Process process, string logPath, string repoRoot, DateTime startLocal, bool cleanupTestProcesses, TimeSpan timeout)
     {
         var writeLock = new object();
         try
@@ -63,7 +64,18 @@ public sealed class GateProcessRunner
             var outTask = Task.Run(() => PumpStream(process.StandardOutput, writer, writeLock));
             var errTask = Task.Run(() => PumpStream(process.StandardError, writer, writeLock));
 
-            while (!process.WaitForExit(200)) { }
+            var deadline = DateTime.UtcNow + timeout;
+            while (!process.WaitForExit(200))
+            {
+                if (DateTime.UtcNow < deadline) continue;
+                TimedOut = true;
+                string message = $"[ERROR] Gate timeout: '{process.StartInfo.FileName}' did not finish within {timeout.TotalSeconds:0} seconds; killing its process tree.";
+                lock (writeLock) { writer.WriteLine(message); }
+                _lines.Add(message);
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit();
+                break;
+            }
 
             if (cleanupTestProcesses && !Task.WhenAll(outTask, errTask).Wait(300))
             {
@@ -71,7 +83,7 @@ public sealed class GateProcessRunner
             }
 
             Task.WhenAll(outTask, errTask).Wait(5000);
-            return process.ExitCode;
+            return TimedOut ? 1 : process.ExitCode;
         }
         finally
         {
@@ -256,8 +268,10 @@ function Get-HangingTestNames {
 }
 
 function Invoke-DotnetAndLog {
-    param([Parameter(Mandatory)][string[]]$Arguments, [Parameter(Mandatory)][string]$LogFile, [Parameter(Mandatory)][string]$RepoRoot, [switch]$CleanupTestProcesses)
-    $runner = [GateProcessRunner]::Start('dotnet', $Arguments, $LogFile, $RepoRoot, [bool]$CleanupTestProcesses)
+    param([Parameter(Mandatory)][string[]]$Arguments, [Parameter(Mandatory)][string]$LogFile, [Parameter(Mandatory)][string]$RepoRoot,
+        [Parameter(Mandatory)][int]$TimeoutMinutes, [switch]$CleanupTestProcesses)
+    $runner = [GateProcessRunner]::Start('dotnet', $Arguments, $LogFile, $RepoRoot, [bool]$CleanupTestProcesses,
+        [TimeSpan]::FromMinutes($TimeoutMinutes))
     foreach ($line in $runner.Lines.GetConsumingEnumerable()) { [Console]::WriteLine($line) }
     return [int]$runner.WaitForExitCode()
 }
@@ -298,7 +312,7 @@ function Invoke-BoundedProcess {
 }
 
 function Invoke-BuildGate {
-    param([string[]]$AdditionalArgs = @(), [Parameter(Mandatory)][ref]$ExitCode)
+    param([string[]]$AdditionalArgs = @(), [Parameter(Mandatory)][ref]$ExitCode, [Parameter(Mandatory)][int]$TimeoutMinutes)
 
     $repoRoot = Get-RepoRoot
     $dirs = Initialize-GateDirectories -RepoRoot $repoRoot
@@ -313,7 +327,7 @@ function Invoke-BuildGate {
     $start = [datetimeoffset]::Now
     $exitCodeValue = 1
     try {
-        $exitCodeValue = Invoke-DotnetAndLog -Arguments $buildArgs -LogFile $logFile -RepoRoot $repoRoot
+        $exitCodeValue = Invoke-DotnetAndLog -Arguments $buildArgs -LogFile $logFile -RepoRoot $repoRoot -TimeoutMinutes $TimeoutMinutes
     } finally {
         $end = [datetimeoffset]::Now
         $role = Format-GateRole -ScriptName 'build.ps1' -AdditionalArgs $extraArgs
@@ -335,6 +349,7 @@ function Invoke-TestGate {
         [Parameter(Mandatory)][string]$TargetRelativePath,
         [Parameter(Mandatory)][string]$LogFileName,
         [Parameter(Mandatory)][ref]$ExitCode,
+        [Parameter(Mandatory)][int]$TimeoutMinutes,
         [string]$TrxFileName = '',
         [switch]$SequentialProjects,
         [string]$Filter = '',
@@ -375,7 +390,7 @@ function Invoke-TestGate {
     $hangingTests = @()
     $counters = [pscustomobject]@{ Passed = 0; Failed = 0; Skipped = 0 }
     try {
-        $exitCodeValue = Invoke-DotnetAndLog -Arguments $testArgs.ToArray() -LogFile $logFile -RepoRoot $repoRoot -CleanupTestProcesses
+        $exitCodeValue = Invoke-DotnetAndLog -Arguments $testArgs.ToArray() -LogFile $logFile -RepoRoot $repoRoot -TimeoutMinutes $TimeoutMinutes -CleanupTestProcesses
         $newSequences = @(Get-UpdatedFiles -Directory $dirs.ResultsDir -Pattern 'Sequence_*.xml' -BeforeSnapshot $beforeSequences -Recurse)
         $hangingTests = @(Get-HangingTestNames -SequenceFiles $newSequences)
         if ($hangingTests.Count -gt 0) {
@@ -397,6 +412,12 @@ function Invoke-TestGate {
             @(Get-UpdatedFiles -Directory $dirs.ResultsDir -Pattern '*.trx' -BeforeSnapshot $beforeTrx | ForEach-Object { $_.FullName })
         }
         $counters = Get-TrxCounters -TrxPaths $trxPaths
+        if ($counters.Passed + $counters.Failed -eq 0) {
+            if ($exitCodeValue -eq 0) { $exitCodeValue = 1 }
+            $message = '[ERROR] No tests were executed (a filter that matches nothing or a broken test run is not a pass).'
+            Write-Host $message -ForegroundColor Red
+            Add-Content -LiteralPath $logFile -Value $message
+        }
     } finally {
         $end = [datetimeoffset]::Now
         $role = Format-GateRole -ScriptName $ScriptName -Filter $Filter -AdditionalArgs $extraArgs

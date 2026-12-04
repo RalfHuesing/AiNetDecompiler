@@ -12,6 +12,8 @@
 [CmdletBinding()]
 param(
     [string]$Filter = '',
+    [ValidateRange(1, 240)]
+    [int]$TimeoutMinutes = 30,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$AdditionalArgs
 )
@@ -29,6 +31,7 @@ Invoke-TestGate `
     -LogFileName 'test-integration.log' `
     -TrxFileName 'IntegrationTests.trx' `
     -ExitCode ([ref]$gateExitCode) `
+    -TimeoutMinutes $TimeoutMinutes `
     -Filter $Filter `
     -AdditionalArgs $AdditionalArgs
 exit $gateExitCode

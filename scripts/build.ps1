@@ -11,6 +11,8 @@
 #>
 [CmdletBinding()]
 param(
+    [ValidateRange(1, 240)]
+    [int]$TimeoutMinutes = 10,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$AdditionalArgs
 )
@@ -21,5 +23,5 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'gate-common.ps1')
 
 $gateExitCode = 1
-Invoke-BuildGate -AdditionalArgs $AdditionalArgs -ExitCode ([ref]$gateExitCode)
+Invoke-BuildGate -AdditionalArgs $AdditionalArgs -ExitCode ([ref]$gateExitCode) -TimeoutMinutes $TimeoutMinutes
 exit $gateExitCode
