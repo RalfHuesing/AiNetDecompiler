@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-
+using AiNetDecompiler.FileSystem;
 using AiNetDecompiler.Planning;
 
 namespace AiNetDecompiler.Output;
@@ -94,13 +94,13 @@ internal static class DumpNavigationArtifacts
         var path = Path.Combine(root, "assemblies.json");
         var pendingPath = Path.Combine(root, ".assemblies.json.tmp");
         WriteNewText(pendingPath, content.ToString());
-        ExportDumpOwnership.RejectReparseAncestors(path);
+        PathSafety.RejectReparseAncestors(path);
         File.Move(pendingPath, path, overwrite: true);
     }
 
     private static void WriteNewText(string path, string content)
     {
-        ExportDumpOwnership.RejectReparseAncestors(path);
+        PathSafety.RejectReparseAncestors(path);
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         using var writer = new StreamWriter(stream, new UTF8Encoding(false));
         writer.Write(content);

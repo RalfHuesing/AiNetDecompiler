@@ -54,7 +54,7 @@ public sealed class ExportDumpOwnershipTests
         using var temp = TestTempDirectory.Create("export-reset-volume-");
         var source = AssemblyTestHelper.EmitAssembly(temp, "Root", "public class Root { }");
         var volumeRoot = Path.GetPathRoot(Path.GetFullPath(temp.DirectoryPath))!;
-        var plan = new ExportPlan(new(volumeRoot, [source]), volumeRoot, [], [], []);
+        var plan = new ExportPlan(new(volumeRoot, [source]), volumeRoot, [], []);
 
         Assert.Throws<InvalidOperationException>(() => new ExportDumpOwnership(plan).ResetRoot());
     }
@@ -85,10 +85,10 @@ public sealed class ExportDumpOwnershipTests
         var ownership = new ExportDumpOwnership(plan);
         ownership.ResetRoot();
         ownership.CreateTemporaryRoot();
-        var temporaryRoot = Path.Combine(plan.OutputDirectory, ".assembly-export-tmp");
+        var temporaryRoot = Path.Combine(plan.OutputDirectory, ExportDumpOwnership.TemporaryRootName);
         var marker = Path.Combine(temporaryRoot, ExportDumpOwnership.TemporaryMarkerName);
         var stage = ownership.CreateStagingPath();
-        Assert.True(Guid.TryParseExact(Path.GetFileName(stage)[".assembly-export-stage-".Length..], "N", out _));
+        Assert.True(Guid.TryParseExact(Path.GetFileName(stage)[ExportDumpOwnership.StagePrefix.Length..], "N", out _));
         Assert.Throws<InvalidOperationException>(() => ownership.ValidateStagingPath(
             Path.Combine(plan.OutputDirectory, Path.GetFileName(stage))));
         Directory.CreateDirectory(stage);
@@ -110,8 +110,8 @@ public sealed class ExportDumpOwnershipTests
         var ownership = new ExportDumpOwnership(plan);
         ownership.ResetRoot();
         ownership.CreateTemporaryRoot();
-        var temporaryRoot = Path.Combine(plan.OutputDirectory, ".assembly-export-tmp");
-        Directory.CreateDirectory(Path.Combine(temporaryRoot, ".assembly-export-stage-" + Guid.NewGuid().ToString("N")));
+        var temporaryRoot = Path.Combine(plan.OutputDirectory, ExportDumpOwnership.TemporaryRootName);
+        Directory.CreateDirectory(Path.Combine(temporaryRoot, ExportDumpOwnership.StagePrefix + Guid.NewGuid().ToString("N")));
 
         ownership.DeleteTemporaryRoot();
 

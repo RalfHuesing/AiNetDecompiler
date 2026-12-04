@@ -19,7 +19,7 @@ internal sealed class ProvenAssemblyDecompilerResolver(
             && string.Equals(candidate.Version, reference.Version?.ToString(), StringComparison.Ordinal)
             && string.Equals(candidate.Culture == "neutral" ? "" : candidate.Culture, reference.Culture ?? "", StringComparison.OrdinalIgnoreCase)
             && string.Equals(candidate.PublicKeyToken, Convert.ToHexString(reference.PublicKeyToken ?? []), StringComparison.OrdinalIgnoreCase))
-            .Select(candidate => candidate.ResolvedPath!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            .Select(candidate => candidate.ResolvedPath).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (paths.Count != 1) return null;
         lock (files)
         {

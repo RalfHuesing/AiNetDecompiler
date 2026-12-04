@@ -1,5 +1,6 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using AiNetDecompiler.Diagnostics;
 
 namespace AiNetDecompiler.References;
 
@@ -47,13 +48,13 @@ internal sealed class AssemblyGacCandidateSource
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or ArgumentException or InvalidOperationException)
                     {
-                        diagnostics.Add(new("assembly-gac-candidate-failed", $"GAC candidate could not be checked: {path}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
+                        diagnostics.Add(new(DiagnosticCodes.GacCandidateFailed, $"GAC candidate could not be checked: {path}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
                     }
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or ArgumentException or InvalidOperationException)
             {
-                diagnostics.Add(new("assembly-gac-candidate-failed", $"GAC candidates could not be checked: {nameDirectory}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
+                diagnostics.Add(new(DiagnosticCodes.GacCandidateFailed, $"GAC candidates could not be checked: {nameDirectory}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
             }
         }
 

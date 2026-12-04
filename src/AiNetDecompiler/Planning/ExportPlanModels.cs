@@ -14,8 +14,7 @@ internal sealed record PlannedAssembly(string SourcePath, string ChildPath, Asse
 internal sealed record ExportPlanIssue(string Input, string? SourcePath, string ChildRelativePath, string Error, bool BlocksAssembly = true);
 internal sealed record ExcludedExportAssembly(string SourcePath, string Rule);
 internal sealed record ExportPlan(ExportArguments Arguments, string OutputDirectory,
-    IReadOnlyList<string> ExplicitPaths, IReadOnlyList<PlannedAssembly> Assemblies,
-    IReadOnlyList<ExportPlanIssue> Issues)
+    IReadOnlyList<PlannedAssembly> Assemblies, IReadOnlyList<ExportPlanIssue> Issues)
 {
     internal IReadOnlyList<ExcludedExportAssembly> Exclusions { get; init; } = [];
 }

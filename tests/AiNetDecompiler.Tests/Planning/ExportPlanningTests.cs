@@ -19,15 +19,18 @@ public sealed class ExportPlanningTests
         var second = Emit(temp.GetPath("B.dll"), "B");
         var first = Emit(temp.GetPath("A.dll"), "A");
         var other = Emit(temp.GetPath("nested/C.dll"), "C");
-        Assert.Equal([first, second, other], ExportSourceDiscovery.Expand([second, first, other, first]));
-        Assert.Throws<ArgumentException>(() => ExportSourceDiscovery.Expand([temp.GetPath("*/A.dll")]));
-        Assert.Throws<ArgumentException>(() => ExportSourceDiscovery.Expand([temp.GetPath("**.dll")]));
-        Assert.Throws<ArgumentException>(() => ExportSourceDiscovery.Expand([temp.GetPath("Absent*.dll")]));
+        Assert.Equal([first, second, other], Expand(second, first, other, first));
+        Assert.Throws<ArgumentException>(() => Expand(temp.GetPath("*/A.dll")));
+        Assert.Throws<ArgumentException>(() => Expand(temp.GetPath("**.dll")));
+        Assert.Throws<ArgumentException>(() => Expand(temp.GetPath("Absent*.dll")));
         File.WriteAllText(temp.GetPath("native.dll"), "not managed");
-        Assert.Throws<BadImageFormatException>(() => ExportSourceDiscovery.Expand([temp.GetPath("native.dll")]));
+        Assert.Throws<BadImageFormatException>(() => Expand(temp.GetPath("native.dll")));
         File.Copy(first, temp.GetPath("A.exe"));
-        Assert.Equal([temp.GetPath("A.exe")], ExportSourceDiscovery.Expand([temp.GetPath("A.exe")]));
+        Assert.Equal([temp.GetPath("A.exe")], Expand(temp.GetPath("A.exe")));
     }
+
+    private static IReadOnlyList<string> Expand(params string[] sources) =>
+        ExportSourceDiscovery.Expand(new ExportArguments("unused", sources));
 
     [Fact]
     public void Expand_RecursesDirectoriesAndFilenamePatternsAcrossManagedDllsAndExecutables()
@@ -41,7 +44,7 @@ public sealed class ExportPlanningTests
         File.WriteAllText(Path.Combine(sourceDirectory, "nested", "notes.txt"), "ignored");
 
         Assert.Equal(new[] { rootDll, nestedDll, deepExe }.Order(StringComparer.OrdinalIgnoreCase),
-            ExportSourceDiscovery.Expand([sourceDirectory]));
+            Expand(sourceDirectory));
         Assert.Equal(new[] { rootDll, nestedDll }.Order(StringComparer.OrdinalIgnoreCase),
             ExportSourceDiscovery.Expand(new ExportArguments(temp.GetPath("dump"), [sourceDirectory]) { Includes = ["*.dll"] }));
         Assert.Equal([deepExe], ExportSourceDiscovery.Expand(new ExportArguments(temp.GetPath("dump"), [sourceDirectory]) { Includes = ["*.exe"] }));
@@ -137,7 +140,7 @@ public sealed class ExportPlanningTests
         CreateJunction(link, outside);
         try
         {
-            Assert.Throws<InvalidOperationException>(() => ExportSourceDiscovery.Expand([sources]));
+            Assert.Throws<InvalidOperationException>(() => Expand(sources));
             var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [sources]));
             Assert.Contains(plan.Assemblies, item => item.SourcePath == local);
             Assert.Contains(plan.Issues, issue => issue.Error.Contains("Reparse-point source directory", StringComparison.Ordinal));
@@ -463,7 +466,7 @@ public sealed class ExportPlanningTests
     [InlineData(null)]
     [InlineData("AiNetDecompiler:2\n")]
     [InlineData("AiNetDecompiler:1")]
-    public void Plan_RejectsUnownedRootWithoutChangingContent(string? marker)
+    public void RootPreflight_RejectsUnownedRootWithoutChangingContent(string? marker)
     {
         using var temp = TestTempDirectory.Create("export-unowned-");
         var source = Emit(temp.GetPath("Root.dll"), "Root");
@@ -472,7 +475,8 @@ public sealed class ExportPlanningTests
         var sentinel = Path.Combine(output, "keep.txt");
         File.WriteAllText(sentinel, "keep");
         if (marker is not null) File.WriteAllText(Path.Combine(output, ExportDumpOwnership.MarkerName), marker);
-        Assert.Throws<InvalidOperationException>(() => ExportPlanner.Create(new(output, [source])));
+        var plan = ExportPlanner.Create(new(output, [source]));
+        Assert.Throws<InvalidOperationException>(() => new ExportDumpOwnership(plan).ValidateRootPreflight());
         Assert.Equal("keep", File.ReadAllText(sentinel));
         Assert.Equal(marker, File.Exists(Path.Combine(output, ExportDumpOwnership.MarkerName))
             ? File.ReadAllText(Path.Combine(output, ExportDumpOwnership.MarkerName)) : null);

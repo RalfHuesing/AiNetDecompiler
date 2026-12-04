@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
+using AiNetDecompiler.Diagnostics;
 using Microsoft.CodeAnalysis;
 
 namespace AiNetDecompiler.References;
@@ -20,7 +21,6 @@ internal sealed class AssemblyReferenceResolver
 
     internal const int MaxReferenceDepth = 128;
     internal const int MaxReferenceNodes = 4096;
-    internal const string BoundaryDiagnosticCode = "assembly-reference-boundary";
     internal const string NativeMetadataFailureMessage = "The file does not contain .NET metadata.";
 
     private static FileStream OpenReadShared(string path) =>
@@ -56,7 +56,7 @@ internal sealed class AssemblyReferenceResolver
             using var peReader = new PEReader(stream);
             if (!peReader.HasMetadata)
             {
-                return FailedResolution(AssemblyDiagnosticCodes.MetadataMissing, NativeMetadataFailureMessage);
+                return FailedResolution(DiagnosticCodes.MetadataMissing, NativeMetadataFailureMessage);
             }
             var diagnostics = new List<AssemblyDiagnostic>();
             var metadata = ReadMetadata(peReader.GetMetadataReader(), canonicalPath);
@@ -64,14 +64,14 @@ internal sealed class AssemblyReferenceResolver
             var loadablePaths = FindLoadablePaths(graph.Paths, diagnostics);
             var references = graph.References.Select(reference => NormalizeReference(reference, loadablePaths)).ToList();
             return new AssemblyReferenceResolution(metadata.Identity, references, diagnostics,
-                !diagnostics.Any(diagnostic => diagnostic.Code is BoundaryDiagnosticCode or "assembly-gac-candidate-failed"
-                    or "assembly-framework-candidate-failed")
+                !diagnostics.Any(diagnostic => diagnostic.Code is DiagnosticCodes.ReferenceBoundary
+                    or DiagnosticCodes.GacCandidateFailed or DiagnosticCodes.FrameworkCandidateFailed)
                 && !references.Any(reference => reference.ResolutionState is "ambiguous" or "invalid")
                 && graph.Paths.All(loadablePaths.Contains));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException or ArgumentException)
         {
-            return FailedResolution(AssemblyDiagnosticCodes.MetadataReadFailed, $"Assembly metadata could not be read: {ex.Message}");
+            return FailedResolution(DiagnosticCodes.MetadataReadFailed, $"Assembly metadata could not be read: {ex.Message}");
         }
     }
 
@@ -98,18 +98,19 @@ internal sealed class AssemblyReferenceResolver
                 node.Metadata.UsesLegacyFramework);
             var candidate = CreateCandidate(node, reference, resolution, graph, diagnostics, out var shouldTraverse);
             if (!graph.TryAdd(candidate)) continue;
-            if (candidate.ResolutionState is not "resolved" || candidate.ResolvedPath is null) continue;
+            if (candidate.ResolutionState is not "resolved" || candidate.ResolvedPath is not { } resolvedPath) continue;
             if (!shouldTraverse)
             {
-                graph.AddPath(candidate.ResolvedPath);
+                graph.AddPath(resolvedPath);
                 continue;
             }
-            VisitChild(candidate, node, trustedPaths, graph, diagnostics);
+            VisitChild(candidate, resolvedPath, node, trustedPaths, graph, diagnostics);
         }
     }
 
     private void VisitChild(
         AssemblyReferenceDto candidate,
+        string resolvedPath,
         ReferenceNode parent,
         IReadOnlyList<string> trustedPaths,
         ReferenceGraph graph,
@@ -117,27 +118,27 @@ internal sealed class AssemblyReferenceResolver
     {
         if (graph.Visited.Count >= maxNodes)
         {
-            diagnostics.Add(new(BoundaryDiagnosticCode, $"Reference resolution reached the limit of {maxNodes} assemblies.", AssemblyDiagnosticSeverity.Warning));
+            diagnostics.Add(new(DiagnosticCodes.ReferenceBoundary, $"Reference resolution reached the limit of {maxNodes} assemblies.", AssemblyDiagnosticSeverity.Warning));
             graph.ReplaceLast(candidate with { Resolved = false, ResolvedPath = null, ResolutionState = "node_limit" });
             return;
         }
 
-        if (!TryReadMetadata(candidate.ResolvedPath!, out var metadata, diagnostics))
+        if (!TryReadMetadata(resolvedPath, out var metadata, diagnostics))
         {
             graph.ReplaceLast(candidate with
             {
                 Resolved = false,
                 ResolvedPath = null,
                 ResolutionState = "invalid",
-                Diagnostic = $"Metadata of '{candidate.ResolvedPath}' could not be read.",
+                Diagnostic = $"Metadata of '{resolvedPath}' could not be read.",
             });
             return;
         }
 
-        graph.AddPath(candidate.ResolvedPath!);
-        var ancestors = new HashSet<string>(parent.Ancestors, StringComparer.OrdinalIgnoreCase) { candidate.ResolvedPath! };
-        graph.Nodes.Add(candidate.ResolvedPath!, new ReferenceNode(candidate.ResolvedPath!, metadata, candidate.Depth, ancestors));
-        VisitNode(candidate.ResolvedPath!, trustedPaths, graph, diagnostics);
+        graph.AddPath(resolvedPath);
+        var ancestors = new HashSet<string>(parent.Ancestors, StringComparer.OrdinalIgnoreCase) { resolvedPath };
+        graph.Nodes.Add(resolvedPath, new ReferenceNode(resolvedPath, metadata, candidate.Depth, ancestors));
+        VisitNode(resolvedPath, trustedPaths, graph, diagnostics);
     }
 
     private AssemblyReferenceDto CreateCandidate(
@@ -172,12 +173,12 @@ internal sealed class AssemblyReferenceResolver
             diagnostic = state == "depth_limit"
                 ? $"Reference '{reference.Name}' exceeds the maximum reference depth {maxDepth}."
                 : $"Cyclic reference detected: '{reference.Name}' references '{resolution.Path}'.";
-            diagnostics.Add(new(state == "cycle" ? "assembly-reference-cycle" : BoundaryDiagnosticCode, diagnostic, AssemblyDiagnosticSeverity.Warning));
+            diagnostics.Add(new(state == "cycle" ? DiagnosticCodes.ReferenceCycle : DiagnosticCodes.ReferenceBoundary, diagnostic, AssemblyDiagnosticSeverity.Warning));
         }
         if (resolution.Path is not null && contentHash is null)
         {
             diagnostic ??= fingerprintDiagnostic?.Message ?? $"Reference candidate could not be fingerprinted: {resolution.Path}.";
-            diagnostics.Add(new(AssemblyDiagnosticCodes.FingerprintFailed, diagnostic, AssemblyDiagnosticSeverity.Warning));
+            diagnostics.Add(new(DiagnosticCodes.FingerprintFailed, diagnostic, AssemblyDiagnosticSeverity.Warning));
             state = "invalid";
         }
         return candidate with
@@ -245,7 +246,7 @@ internal sealed class AssemblyReferenceResolver
         if (gacCandidates.Count > 1)
         {
             var ambiguity = $"Multiple compatible GAC candidates for '{reference.Name}': {string.Join(", ", gacCandidates)}.";
-            diagnostics.Add(new("assembly-reference-ambiguous", ambiguity, AssemblyDiagnosticSeverity.Warning));
+            diagnostics.Add(new(DiagnosticCodes.ReferenceAmbiguous, ambiguity, AssemblyDiagnosticSeverity.Warning));
             return new(null, "ambiguous", ambiguity);
         }
 
@@ -253,7 +254,7 @@ internal sealed class AssemblyReferenceResolver
         {
             var diagnostic = $"No identity-matching candidate found for '{reference.Name}'. Expected: Version {reference.Version}, Culture {reference.Culture}; checked: {string.Join(", ", mismatches.Take(5))}.";
             diagnostics.Add(new(
-                AssemblyDiagnosticCodes.ReferenceIdentityMismatch,
+                DiagnosticCodes.ReferenceIdentityMismatch,
                 diagnostic,
                 AssemblyDiagnosticSeverity.Warning));
             return new(null, "version_mismatch", diagnostic);
@@ -261,7 +262,7 @@ internal sealed class AssemblyReferenceResolver
 
         var missing = $"Dependency not resolvable: {reference.Name}, Version {reference.Version}, Culture {reference.Culture}.";
         diagnostics.Add(new(
-            AssemblyDiagnosticCodes.ReferenceUnresolved,
+            DiagnosticCodes.ReferenceUnresolved,
             missing,
             AssemblyDiagnosticSeverity.Warning));
         return new(null, "missing", missing);
@@ -283,7 +284,7 @@ internal sealed class AssemblyReferenceResolver
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException or ArgumentException)
         {
             diagnostics.Add(new(
-                AssemblyDiagnosticCodes.ReferenceCandidateInvalid,
+                DiagnosticCodes.ReferenceCandidateInvalid,
                 $"Reference candidate could not be statically checked: {path}: {ex.Message}",
                 AssemblyDiagnosticSeverity.Warning));
             metadata = null;
@@ -309,7 +310,7 @@ internal sealed class AssemblyReferenceResolver
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 diagnostics.Add(new(
-                    AssemblyDiagnosticCodes.ReferenceEnumerationFailed,
+                    DiagnosticCodes.ReferenceEnumerationFailed,
                     $"Local references could not be enumerated: {directory}: {ex.Message}",
                     AssemblyDiagnosticSeverity.Warning));
             }
@@ -337,7 +338,7 @@ internal sealed class AssemblyReferenceResolver
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or ArgumentException or InvalidOperationException)
             {
-                diagnostics.Add(new(AssemblyDiagnosticCodes.ReferenceInvalid, $"Reference could not be loaded: {path}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
+                diagnostics.Add(new(DiagnosticCodes.ReferenceInvalid, $"Reference could not be loaded: {path}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
             }
         }
 
@@ -359,7 +360,7 @@ internal sealed class AssemblyReferenceResolver
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException or ArgumentException)
         {
-            diagnostics.Add(new(AssemblyDiagnosticCodes.ReferenceCandidateInvalid, $"Reference candidate could not be statically checked: {path}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
+            diagnostics.Add(new(DiagnosticCodes.ReferenceCandidateInvalid, $"Reference candidate could not be statically checked: {path}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
             identity = null;
             return false;
         }

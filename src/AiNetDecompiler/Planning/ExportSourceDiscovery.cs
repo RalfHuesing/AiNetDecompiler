@@ -1,16 +1,13 @@
 using System.IO.Enumeration;
 using System.Reflection;
 using System.Security.Cryptography;
-using AiNetDecompiler.Output;
+using AiNetDecompiler.FileSystem;
 using AiNetDecompiler.References;
 
 namespace AiNetDecompiler.Planning;
 
 internal static class ExportSourceDiscovery
 {
-    internal static IReadOnlyList<string> Expand(IReadOnlyList<string> sources) =>
-        Expand(new ExportArguments("unused", sources));
-
     internal static IReadOnlyList<string> Expand(ExportArguments arguments)
     {
         var expanded = ExpandDetailed(arguments, new Dictionary<string, AssemblyFileInfo>(StringComparer.OrdinalIgnoreCase),
@@ -54,7 +51,7 @@ internal static class ExportSourceDiscovery
                         RecordExclusion(full, excluded, exclusions);
                         continue;
                     }
-                    ExportDumpOwnership.RejectReparseAncestors(full);
+                    PathSafety.RejectReparseAncestors(full);
                     _ = GetFileInfo(full, fileInfo);
                     matches = [full];
                 }
@@ -95,7 +92,7 @@ internal static class ExportSourceDiscovery
         exclusions.TryAdd(full, new(full, rule));
     }
 
-    internal static AssemblyFileInfo GetFileInfo(string path, IDictionary<string, AssemblyFileInfo> fileInfo, bool includeHash = false)
+    internal static AssemblyFileInfo GetFileInfo(string path, IDictionary<string, AssemblyFileInfo> fileInfo)
     {
         var canonicalPath = Path.GetFullPath(path);
         if (!fileInfo.TryGetValue(canonicalPath, out var info))
@@ -103,12 +100,19 @@ internal static class ExportSourceDiscovery
             info = new(ReadManagedIdentity(canonicalPath));
             fileInfo.Add(canonicalPath, info);
         }
-        if (includeHash && info.ContentHash is null)
-        {
-            using var stream = File.OpenRead(canonicalPath);
-            info.ContentHash = Convert.ToHexStringLower(SHA256.HashData(stream));
-        }
         return info;
+    }
+
+    internal static HashedAssemblyFile GetHashedFileInfo(string path, IDictionary<string, AssemblyFileInfo> fileInfo)
+    {
+        var info = GetFileInfo(path, fileInfo);
+        if (info.ContentHash is not { } contentHash)
+        {
+            using var stream = File.OpenRead(Path.GetFullPath(path));
+            contentHash = Convert.ToHexStringLower(SHA256.HashData(stream));
+            info.ContentHash = contentHash;
+        }
+        return new(info.Identity, contentHash);
     }
 
     private static void ValidateFilenamePatterns(IReadOnlyList<string> patterns)
@@ -128,7 +132,7 @@ internal static class ExportSourceDiscovery
         pending.Push(root);
         while (pending.TryPop(out var directory))
         {
-            try { ExportDumpOwnership.RejectReparseAncestors(directory); }
+            try { PathSafety.RejectReparseAncestors(directory); }
             catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 if (reportIssue is null) throw;
@@ -179,7 +183,7 @@ internal static class ExportSourceDiscovery
                 if (matchingPatterns.Count == 0) continue;
                 try
                 {
-                    ExportDumpOwnership.RejectReparseAncestors(entry);
+                    PathSafety.RejectReparseAncestors(entry);
                     _ = GetFileInfo(entry, fileInfo);
                 }
                 catch (BadImageFormatException) { continue; }
@@ -207,7 +211,9 @@ internal static class ExportSourceDiscovery
         if (!IsSupportedExtension(path))
             throw new ArgumentException($"Input must be a managed DLL or EXE: {path}");
         var name = AssemblyName.GetAssemblyName(path);
-        return new(name.Name!, name.Version!.ToString(), string.IsNullOrEmpty(name.CultureName) ? "neutral" : name.CultureName,
+        if (name.Name is not { } simpleName || name.Version is not { } version)
+            throw new BadImageFormatException($"Assembly identity is incomplete: {path}");
+        return new(simpleName, version.ToString(), string.IsNullOrEmpty(name.CultureName) ? "neutral" : name.CultureName,
             Convert.ToHexStringLower(name.GetPublicKeyToken() ?? []));
     }
 
@@ -216,4 +222,6 @@ internal static class ExportSourceDiscovery
         internal AssemblyIdentityDto Identity { get; } = identity;
         internal string? ContentHash { get; set; }
     }
+
+    internal sealed record HashedAssemblyFile(AssemblyIdentityDto Identity, string ContentHash);
 }

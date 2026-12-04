@@ -68,7 +68,7 @@ internal static class ExportCommandLine
             if (result.GetResult(output) is null) result.AddError("Option '--output' is required for export.");
             if (result.GetResult(source) is null) result.AddError("Option '--source' is required for export.");
         });
-        readArguments = result => new ExportArguments(result.GetValue(output)![0], result.GetValue(source)!)
+        readArguments = result => new ExportArguments(ValidatedOutput(result.GetValue(output)), result.GetValue(source) ?? [])
         {
             Includes = result.GetValue(include) ?? [],
             Excludes = result.GetValue(exclude) ?? [],
@@ -77,6 +77,12 @@ internal static class ExportCommandLine
         };
         return command;
     }
+
+    // The option validators have already rejected anything but exactly one non-empty value.
+    private static string ValidatedOutput(string[]? values) =>
+        values is [var directory]
+            ? directory
+            : throw new InvalidOperationException("--output must be specified exactly once.");
 
     private sealed class DocumentationAction(Option<string> option) : SynchronousCommandLineAction
     {

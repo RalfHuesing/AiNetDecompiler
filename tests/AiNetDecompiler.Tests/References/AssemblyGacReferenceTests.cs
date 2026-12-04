@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using AiNetDecompiler.Diagnostics;
 using AiNetDecompiler.References;
 
 namespace AiNetDecompiler.Tests.References;
@@ -90,7 +91,7 @@ public sealed class AssemblyGacReferenceTests
         var result = ExportReferenceResolver.Resolve(root, maxDepth: depth, maxNodes: nodes);
         Assert.False(result.IsComplete);
         Assert.Equal(state, Assert.Single(result.References).ResolutionState);
-        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == AssemblyReferenceResolver.BoundaryDiagnosticCode);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == DiagnosticCodes.ReferenceBoundary);
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 using System.Text;
-
 using AiNetDecompiler.Planning;
+using static AiNetDecompiler.FileSystem.PathSafety;
 
 namespace AiNetDecompiler.Output;
 
@@ -8,10 +8,12 @@ internal sealed class ExportDumpOwnership(ExportPlan plan)
 {
     internal const string MarkerName = ".ainetdecompiler";
     internal const string MarkerContent = "AiNetDecompiler:1\n";
+    internal const string TemporaryRootName = ".ainetdecompiler-temp";
     internal const string TemporaryMarkerName = ".ainetdecompiler-tmp";
     internal const string TemporaryMarkerContent = "AiNetDecompiler.Temporary:1\n";
+    internal const string StagePrefix = ".ainetdecompiler-stage-";
     private string MarkerPath => Path.Combine(plan.OutputDirectory, MarkerName);
-    private string TemporaryRoot => Path.Combine(plan.OutputDirectory, ".assembly-export-tmp");
+    private string TemporaryRoot => Path.Combine(plan.OutputDirectory, TemporaryRootName);
     private string TemporaryMarkerPath => Path.Combine(TemporaryRoot, TemporaryMarkerName);
 
     internal IDisposable AcquireRunLock()
@@ -51,7 +53,7 @@ internal sealed class ExportDumpOwnership(ExportPlan plan)
 
     internal string CreateStagingPath()
     {
-        var path = Path.Combine(TemporaryRoot, ".assembly-export-stage-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(TemporaryRoot, StagePrefix + Guid.NewGuid().ToString("N"));
         ValidateStagingPath(path);
         return path;
     }
@@ -121,7 +123,8 @@ internal sealed class ExportDumpOwnership(ExportPlan plan)
         ValidateSelectedChild(child);
         ValidateStagingPath(stage);
         if (Directory.Exists(child)) throw new InvalidOperationException("Selected child unexpectedly reappeared before publication.");
-        var parent = Path.GetDirectoryName(child)!;
+        if (Path.GetDirectoryName(child) is not { } parent)
+            throw new InvalidOperationException($"Selected child has no parent directory: {child}");
         RejectReparseAncestors(parent);
         Directory.CreateDirectory(parent);
         Directory.Move(stage, child);
@@ -177,9 +180,8 @@ internal sealed class ExportDumpOwnership(ExportPlan plan)
 
     private static bool IsUuidStageName(string name)
     {
-        const string prefix = ".assembly-export-stage-";
-        return name.StartsWith(prefix, StringComparison.Ordinal)
-            && Guid.TryParseExact(name[prefix.Length..], "N", out _);
+        return name.StartsWith(StagePrefix, StringComparison.Ordinal)
+            && Guid.TryParseExact(name[StagePrefix.Length..], "N", out _);
     }
 
     private static void RejectVolumeRoot(string path)
@@ -207,9 +209,6 @@ internal sealed class ExportDumpOwnership(ExportPlan plan)
         RejectReparseAncestors(directory);
         Directory.Delete(directory, recursive: false);
     }
-
-    internal static bool IsWithin(string path, string root) => path.Equals(root, StringComparison.OrdinalIgnoreCase)
-        || path.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     private sealed class RunLockLease : IDisposable
     {
@@ -258,7 +257,7 @@ internal sealed class ExportDumpOwnership(ExportPlan plan)
             if (!acquired)
             {
                 lease.Dispose();
-                throw new InvalidOperationException("Another assembly export run already owns this output directory.");
+                throw new InvalidOperationException("Another AiNetDecompiler run already owns this output directory.");
             }
             return lease;
         }
@@ -270,17 +269,6 @@ internal sealed class ExportDumpOwnership(ExportPlan plan)
             _release.Set();
             _ownerThread.Join();
             _release.Dispose();
-        }
-    }
-
-    internal static void RejectReparseAncestors(string path)
-    {
-        for (string? current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current))
-        {
-            // FileSystemInfo reports (FileAttributes)-1 for a missing path instead of throwing.
-            var attributes = new FileInfo(current).Attributes;
-            if (attributes != (FileAttributes)(-1) && (attributes & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException($"Reparse point is unsafe for dump access: {current}");
         }
     }
 

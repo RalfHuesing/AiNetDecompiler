@@ -1,13 +1,11 @@
-using AiNetDecompiler.Output;
+using AiNetDecompiler.Diagnostics;
+using AiNetDecompiler.FileSystem;
 using AiNetDecompiler.References;
 
 namespace AiNetDecompiler.Planning;
 
 internal static class ExportPlanner
 {
-    private const int MaxReferenceDepth = 128;
-    private const int MaxReferenceNodes = 4096;
-
     internal static ExportPlan Create(ExportArguments arguments,
         Func<string, Func<AssemblyReferenceDto, bool>, ExportReferenceClosure>? resolve = null)
     {
@@ -23,7 +21,7 @@ internal static class ExportPlanner
         var assemblies = BuildPlannedAssemblies(arguments, nodes, selection.Selected, issues);
         var deduplicated = DeduplicateAssemblies(assemblies, output, fileInfo, issues);
         var normalizedAssemblies = PlanLayout(deduplicated, output);
-        return CreatePlan(arguments, output, expanded.Paths, normalizedAssemblies, issues, exclusions);
+        return CreatePlan(arguments, output, normalizedAssemblies, issues, exclusions);
     }
 
     private static ExplicitSelection SelectExplicitSources(
@@ -76,29 +74,29 @@ internal static class ExportPlanner
                 continue;
             }
             if (nodeDepths.TryGetValue(source, out var priorDepth) && priorDepth <= queued.Depth) continue;
-            if (queued.Depth > MaxReferenceDepth)
+            if (queued.Depth > AssemblyReferenceResolver.MaxReferenceDepth)
             {
-                issues.Add(new(source, source, Path.GetFileName(source), $"Reference closure reached the maximum depth of {MaxReferenceDepth}.", BlocksAssembly: false));
+                issues.Add(new(source, source, Path.GetFileName(source), $"Reference closure reached the maximum depth of {AssemblyReferenceResolver.MaxReferenceDepth}.", BlocksAssembly: false));
                 blockedPaths.Add(source);
                 continue;
             }
-            if (!nodes.ContainsKey(source) && nodes.Count >= MaxReferenceNodes)
+            if (!nodes.ContainsKey(source) && nodes.Count >= AssemblyReferenceResolver.MaxReferenceNodes)
             {
-                issues.Add(new(source, source, Path.GetFileName(source), $"Reference closure reached the maximum of {MaxReferenceNodes} assemblies.", BlocksAssembly: false));
+                issues.Add(new(source, source, Path.GetFileName(source), $"Reference closure reached the maximum of {AssemblyReferenceResolver.MaxReferenceNodes} assemblies.", BlocksAssembly: false));
                 blockedPaths.Add(source);
                 continue;
             }
             nodeDepths[source] = queued.Depth;
             try
             {
-                ExportDumpOwnership.RejectReparseAncestors(source);
-                if (ExportDumpOwnership.IsWithin(source, output))
+                PathSafety.RejectReparseAncestors(source);
+                if (PathSafety.IsWithin(source, output))
                     throw new InvalidOperationException($"Source DLL is inside the output dump: {source}");
-                var info = ExportSourceDiscovery.GetFileInfo(source, fileInfo, includeHash: true);
+                var info = ExportSourceDiscovery.GetHashedFileInfo(source, fileInfo);
                 var closure = resolve(source, _ => false);
                 if (closure.Identity is null)
                     throw new InvalidOperationException($"Reference closure could not establish the root identity: {string.Join("; ", closure.Diagnostics.Select(item => item.Message))}");
-                nodes[source] = new(source, info.Identity, info.ContentHash!, closure);
+                nodes[source] = new(source, info.Identity, info.ContentHash, closure);
             }
             catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException
                                              or BadImageFormatException or InvalidOperationException)
@@ -110,18 +108,20 @@ internal static class ExportPlanner
                          .Where(reference => reference.Resolved && reference.ResolvedPath is not null)
                          .OrderBy(reference => reference.ResolvedPath, StringComparer.OrdinalIgnoreCase))
             {
+                if (reference.ResolvedPath is not { } resolvedPath) continue;
                 var excluded = ExportSourceDiscovery.MatchExclusion(reference, arguments.Excludes);
                 if (excluded is not null)
-                    ExportSourceDiscovery.RecordExclusion(reference.ResolvedPath!, excluded, exclusions);
+                    ExportSourceDiscovery.RecordExclusion(resolvedPath, excluded, exclusions);
                 else if (arguments.Dependencies == ExportDependencyMode.All && AutomaticExportFilter.Match(reference.Name) is null)
-                    queue.Enqueue((reference.ResolvedPath!, queued.Depth + 1));
+                    queue.Enqueue((resolvedPath, queued.Depth + 1));
             }
         }
 
         foreach (var source in blockedPaths)
             foreach (var parent in nodes.Values)
-                foreach (var edge in parent.DirectClosure.References.Where(edge => edge.ResolvedPath is not null))
-                    if (Path.GetFullPath(edge.ResolvedPath!).Equals(source, StringComparison.OrdinalIgnoreCase)) parent.LimitEdges.Add(source);
+                foreach (var edge in parent.DirectClosure.References)
+                    if (edge.ResolvedPath is { } edgePath && Path.GetFullPath(edgePath).Equals(source, StringComparison.OrdinalIgnoreCase))
+                        parent.LimitEdges.Add(source);
 
         return nodes;
     }
@@ -139,7 +139,7 @@ internal static class ExportPlanner
                     : edge).ToArray();
             var closureDiagnostics = node.DirectClosure.Diagnostics.ToList();
             if (node.LimitEdges.Count > 0)
-                closureDiagnostics.Add(new("assembly-reference-boundary", $"Reference closure reached the configured depth or node limit from '{node.SourcePath}'.", true));
+                closureDiagnostics.Add(new(DiagnosticCodes.ReferenceBoundary, $"Reference closure reached the configured depth or node limit from '{node.SourcePath}'.", true));
             var closure = new ExportReferenceClosure(node.Identity, references, closureDiagnostics,
                 node.DirectClosure.IsComplete && node.LimitEdges.Count == 0);
             if (!closure.IsComplete)
@@ -148,7 +148,8 @@ internal static class ExportPlanner
             var filtered = references.Select(reference => (reference, rule: ExportSourceDiscovery.MatchExclusion(reference, arguments.Excludes)
                 ?? AutomaticExportFilter.Match(reference.Name)
                 ?? (arguments.Dependencies == ExportDependencyMode.None ? "dependencies:none" : null)))
-                .Where(item => item.rule is not null).Select(item => new FilteredExportReference(item.reference, item.rule!)).ToArray();
+                .Select(item => item.rule is { } rule ? new FilteredExportReference(item.reference, rule) : null)
+                .OfType<FilteredExportReference>().ToArray();
             assemblies.Add(new(node.SourcePath, "", node.Identity, selectedExplicit.Contains(node.SourcePath), closure, filtered)
                 { ContentHash = node.ContentHash });
         }
@@ -167,16 +168,15 @@ internal static class ExportPlanner
             foreach (var reference in item.Closure.References.Where(edge => edge.ResolvedPath is not null)
                          .OrderBy(edge => edge.ResolvedPath, StringComparer.OrdinalIgnoreCase))
             {
+                if (reference.ResolvedPath is not { } resolvedPath) continue;
                 try
                 {
-                    var path = Path.GetFullPath(reference.ResolvedPath!);
-                    ExportDumpOwnership.RejectReparseAncestors(path);
-                    if (ExportDumpOwnership.IsWithin(path, output))
+                    var path = Path.GetFullPath(resolvedPath);
+                    PathSafety.RejectReparseAncestors(path);
+                    if (PathSafety.IsWithin(path, output))
                         throw new InvalidOperationException($"Resolved dependency is inside the output dump: {path}");
-                    var info = ExportSourceDiscovery.GetFileInfo(path, fileInfo, includeHash: true);
-                    var identity = info.Identity;
-                    var hash = info.ContentHash!;
-                    var aliasKey = IdentityHashKey(identity, hash);
+                    var info = ExportSourceDiscovery.GetHashedFileInfo(path, fileInfo);
+                    var aliasKey = IdentityHashKey(info.Identity, info.ContentHash);
                     if (!aliasRepresentatives.TryGetValue(aliasKey, out var representativePath))
                     {
                         representativePath = assemblies.FirstOrDefault(candidate => IdentityHashKey(candidate.Identity, candidate.ContentHash) == aliasKey)?.SourcePath ?? path;
@@ -219,7 +219,7 @@ internal static class ExportPlanner
             .OrderBy(item => item.ChildPath, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    private static ExportPlan CreatePlan(ExportArguments arguments, string output, IReadOnlyList<string> explicitPaths,
+    private static ExportPlan CreatePlan(ExportArguments arguments, string output,
         PlannedAssembly[] normalizedAssemblies, List<ExportPlanIssue> issues,
         Dictionary<string, ExcludedExportAssembly> exclusions)
     {
@@ -229,16 +229,13 @@ internal static class ExportPlanner
             if (issues[index].SourcePath is { } source && finalPathsBySource.TryGetValue(source, out var relativePath))
                 issues[index] = issues[index] with { ChildRelativePath = relativePath };
         if (normalizedAssemblies.Select(item => item.ChildPath).Distinct(StringComparer.OrdinalIgnoreCase).Count() != normalizedAssemblies.Length)
-            throw new InvalidOperationException("Assembly export planning produced colliding child paths.");
+            throw new InvalidOperationException("Export planning produced colliding child paths.");
         if (normalizedAssemblies.Length == 0)
             issues.Add(new("selection", null, "", "No managed assemblies remain in the export selection."));
-        var plan = new ExportPlan(arguments, output, explicitPaths, normalizedAssemblies, issues)
+        return new ExportPlan(arguments, output, normalizedAssemblies, issues)
         {
             Exclusions = exclusions.Values.OrderBy(item => item.SourcePath, StringComparer.OrdinalIgnoreCase).ToArray(),
         };
-        var owner = new ExportDumpOwnership(plan);
-        owner.ValidateRootPreflight();
-        return plan;
     }
 
     private static string IdentityHashKey(AssemblyIdentityDto identity, string hash) =>
@@ -253,11 +250,11 @@ internal static class ExportPlanner
             var full = Path.GetFullPath(source);
             if (Directory.Exists(full))
             {
-                if (ExportDumpOwnership.IsWithin(output, full) || ExportDumpOwnership.IsWithin(full, output))
+                if (PathSafety.IsWithin(output, full) || PathSafety.IsWithin(full, output))
                     throw new InvalidOperationException($"Source directory overlaps the output dump: {full}");
                 continue;
             }
-            if (ExportDumpOwnership.IsWithin(full, output))
+            if (PathSafety.IsWithin(full, output))
             {
                 throw new InvalidOperationException($"Source file is inside the output dump: {full}");
             }

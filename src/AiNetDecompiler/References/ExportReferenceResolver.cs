@@ -11,7 +11,8 @@ internal sealed record ExportReferenceClosure(
 internal static class ExportReferenceResolver
 {
     internal static ExportReferenceClosure Resolve(string assemblyPath,
-        Func<AssemblyReferenceDto, bool>? traverseReference = null, int maxDepth = 128, int maxNodes = 4096)
+        Func<AssemblyReferenceDto, bool>? traverseReference = null,
+        int maxDepth = AssemblyReferenceResolver.MaxReferenceDepth, int maxNodes = AssemblyReferenceResolver.MaxReferenceNodes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxDepth);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxNodes, 1);

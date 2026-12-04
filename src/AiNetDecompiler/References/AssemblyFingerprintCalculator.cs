@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using AiNetDecompiler.Diagnostics;
 
 namespace AiNetDecompiler.References;
 
@@ -14,7 +15,7 @@ internal static class AssemblyFingerprintCalculator
         }
 
         using var stream = new FileStream(canonicalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        return new AssemblyFingerprint(canonicalPath, Convert.ToHexString(SHA256.HashData(stream)));
+        return new AssemblyFingerprint(Convert.ToHexString(SHA256.HashData(stream)));
     }
 
     internal static bool TryCreate(string? assemblyPath, out AssemblyFingerprint? fingerprint, out AssemblyDiagnostic? diagnostic)
@@ -23,7 +24,7 @@ internal static class AssemblyFingerprintCalculator
         diagnostic = null;
         if (string.IsNullOrWhiteSpace(assemblyPath))
         {
-            diagnostic = new(AssemblyDiagnosticCodes.PathMissing, "Assembly path is missing or empty.", AssemblyDiagnosticSeverity.Error);
+            diagnostic = new(DiagnosticCodes.AssemblyPathMissing, "Assembly path is missing or empty.", AssemblyDiagnosticSeverity.Error);
             return false;
         }
 
@@ -34,7 +35,7 @@ internal static class AssemblyFingerprintCalculator
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            diagnostic = new(AssemblyDiagnosticCodes.FingerprintFailed, $"Assembly fingerprint could not be calculated: {ex.Message}", AssemblyDiagnosticSeverity.Error);
+            diagnostic = new(DiagnosticCodes.FingerprintFailed, $"Assembly fingerprint could not be calculated: {ex.Message}", AssemblyDiagnosticSeverity.Error);
             return false;
         }
     }

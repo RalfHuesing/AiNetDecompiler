@@ -1,6 +1,7 @@
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using AiNetDecompiler.Diagnostics;
 using AiNetDecompiler.References;
 
 namespace AiNetDecompiler.Decompilation;
@@ -34,14 +35,14 @@ internal static class AssemblyProjectExporter
             ValidateSnapshot(source, expectedIdentity, expectedContentHash, provenReferences);
             var fingerprint = AssemblyFingerprintCalculator.Create(source);
             var resolution = new AssemblyReferenceResolution(expectedIdentity, provenReferences, []);
-            var result = AssemblyDecompiler.Decompile(source, stage, resolution, cancellationToken);
+            var result = new AssemblyDecompiler().Decompile(source, stage, resolution, cancellationToken);
             var export = ValidateGeneratedOutput(stage, result, fingerprint.Sha256, cancellationToken);
             ValidateSnapshot(source, expectedIdentity, expectedContentHash, provenReferences);
             return export;
         }
         catch (Exception ex) when (IsRecoverableFailure(ex))
         {
-            diagnostics.Add(new("assembly-export-validation-failed", ex.Message, true));
+            diagnostics.Add(new(DiagnosticCodes.ExportValidationFailed, ex.Message, true));
             return new(false, null, [], null, AssemblyDecompiler.CurrentDecompilerVersion, diagnostics);
         }
     }
@@ -63,7 +64,7 @@ internal static class AssemblyProjectExporter
         var diagnostics = result.Diagnostics.Select(item => new ExportReferenceDiagnostic(
             item.Code, item.Message, item.Severity == AssemblyDiagnosticSeverity.Error)).ToList();
         if (repairedProject)
-            diagnostics.Add(new("assembly-export-project-repaired",
+            diagnostics.Add(new(DiagnosticCodes.ExportProjectRepaired,
                 "The generated project file was empty or invalid XML and was replaced with a minimal project; decompiled C# files were retained.",
                 false));
         var isComplete = result.IsComplete && diagnostics.Count == 0;
@@ -146,9 +147,12 @@ internal static class AssemblyProjectExporter
         }
         if (!AssemblyFingerprintCalculator.Create(source).Sha256.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Source content changed after export preflight.");
-        foreach (var reference in references.Where(item => item.Resolved && item.ResolvedPath is not null))
-            if (reference.ContentHash is null || !AssemblyFingerprintCalculator.Create(reference.ResolvedPath!).Sha256
+        foreach (var reference in references)
+        {
+            if (!reference.Resolved || reference.ResolvedPath is not { } path) continue;
+            if (reference.ContentHash is null || !AssemblyFingerprintCalculator.Create(path).Sha256
                     .Equals(reference.ContentHash, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Dependency content changed after export preflight: {reference.ResolvedPath}");
+                throw new InvalidDataException($"Dependency content changed after export preflight: {path}");
+        }
     }
 }

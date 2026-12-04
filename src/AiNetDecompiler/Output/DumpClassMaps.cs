@@ -1,4 +1,5 @@
 using System.Text;
+using AiNetDecompiler.FileSystem;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -17,9 +18,9 @@ internal static class DumpClassMaps
         {
             cancellationToken.ThrowIfCancellationRequested();
             var source = Path.GetFullPath(Path.Combine(stage, relativePath));
-            if (Path.IsPathRooted(relativePath) || !ExportDumpOwnership.IsWithin(source, stage))
+            if (Path.IsPathRooted(relativePath) || !PathSafety.IsWithin(source, stage))
                 throw new InvalidDataException("Class map source escaped staging.");
-            ExportDumpOwnership.RejectReparseAncestors(source);
+            PathSafety.RejectReparseAncestors(source);
             var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(source),
                 new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: cancellationToken);
             var path = Path.Combine(childRelativePath, relativePath).Replace('\\', '/');
@@ -69,7 +70,7 @@ internal static class DumpClassMaps
 
     private static void WriteMap(string path, string title, Action<TextWriter> writeEntries)
     {
-        ExportDumpOwnership.RejectReparseAncestors(path);
+        PathSafety.RejectReparseAncestors(path);
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\n" };
         writer.WriteLine("# " + title);

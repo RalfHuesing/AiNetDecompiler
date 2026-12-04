@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using AiNetDecompiler.Decompilation;
+using AiNetDecompiler.FileSystem;
 using AiNetDecompiler.Planning;
 using AiNetDecompiler.References;
 
@@ -84,7 +85,7 @@ internal static class ExportRunner
         var count = run.Count;
         var runId = run.RunId;
         var blocked = plan.Issues.Where(issue => issue.BlocksAssembly && issue.SourcePath is not null)
-            .Select(issue => issue.SourcePath!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Select(issue => issue.SourcePath).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var results = new WorkResult?[count];
         var interrupted = false;
         string? runFailure = null;
@@ -208,14 +209,12 @@ internal static class ExportRunner
             + (outcome.RunFailure is null ? 0 : 1) + (cleanupFailure is null ? 0 : 1);
         var exported = results.Count(result => result?.State is "complete" or "partial");
         var partial = results.Count(result => result?.State == "partial");
-        DumpClassMaps.Write(run.Owner, plan.OutputDirectory,
-            results.Where(result => result?.State is "complete" or "partial")
-                .SelectMany(result => result!.Classes ?? []));
+        var published = results.OfType<WorkResult>().Where(result => result.State is "complete" or "partial").ToArray();
+        DumpClassMaps.Write(run.Owner, plan.OutputDirectory, published.SelectMany(result => result.Classes ?? []));
         var stateLabel = interrupted ? "RUN INTERRUPTED" : failed > 0 ? "RUN FAILED" : "RUN COMPLETE";
         DumpNavigationArtifacts.WriteCatalog(run.Owner, plan.OutputDirectory, run.RunId,
             interrupted ? "interrupted" : failed > 0 ? "failed" : "complete", run.Count, partial, failed,
-            results.Where(result => result?.State is "complete" or "partial")
-                .Select(result => new PublishedAssembly(result!.Item, result.State)));
+            published.Select(result => new PublishedAssembly(result.Item, result.State)));
         await run.Reporter.WriteOutputAsync($"{stateLabel} exported={exported} partial={partial} failed={failed}").ConfigureAwait(false);
         return failed > 0 || interrupted ? 1 : 0;
     }
@@ -309,7 +308,7 @@ internal static class ExportRunner
 
     private static void WriteJson<T>(string path, T value)
     {
-        ExportDumpOwnership.RejectReparseAncestors(path);
+        PathSafety.RejectReparseAncestors(path);
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         JsonSerializer.Serialize(stream, value, JsonOptions);
     }
@@ -318,9 +317,9 @@ internal static class ExportRunner
     {
         if (Path.IsPathRooted(relativeProject)) throw new InvalidDataException("Project entry must be relative to staging.");
         var project = Path.GetFullPath(Path.Combine(stage, relativeProject));
-        if (!ExportDumpOwnership.IsWithin(project, stage) || !File.Exists(project))
+        if (!PathSafety.IsWithin(project, stage) || !File.Exists(project))
             throw new InvalidDataException("Generated project entry escaped staging or is missing.");
-        ExportDumpOwnership.RejectReparseAncestors(project);
+        PathSafety.RejectReparseAncestors(project);
         var projectName = Path.GetFileNameWithoutExtension(relativeProject);
         var solution = $$"""
             Microsoft Visual Studio Solution File, Format Version 12.00
@@ -331,11 +330,11 @@ internal static class ExportRunner
             EndGlobal
             """;
         var solutionPath = Path.Combine(stage, projectName + ".sln");
-        ExportDumpOwnership.RejectReparseAncestors(solutionPath);
+        PathSafety.RejectReparseAncestors(solutionPath);
         using var stream = new FileStream(solutionPath, FileMode.CreateNew, FileAccess.Write);
         using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-        // Solution files use CRLF independent of this source file's line endings.
-        writer.Write(solution.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
+        // The raw literal takes this file's LF line endings (enforced by .gitattributes); the file ends with one LF.
+        writer.Write(solution + "\n");
     }
 
     private sealed record WorkResult(PlannedAssembly Item, string? StagePath, string State,

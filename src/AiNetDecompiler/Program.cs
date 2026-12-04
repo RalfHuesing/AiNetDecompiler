@@ -14,6 +14,7 @@ internal static class Program
         try
         {
             plan = ExportPlanner.Create(parsed);
+            new ExportDumpOwnership(plan).ValidateRootPreflight();
         }
         catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException
                                          or BadImageFormatException or InvalidOperationException)

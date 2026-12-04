@@ -1,5 +1,6 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using AiNetDecompiler.Diagnostics;
 
 namespace AiNetDecompiler.References;
 
@@ -46,7 +47,7 @@ internal sealed class AssemblyFrameworkCandidateSource
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                               or BadImageFormatException or ArgumentException or InvalidOperationException)
             {
-                diagnostics.Add(new("assembly-framework-candidate-failed",
+                diagnostics.Add(new(DiagnosticCodes.FrameworkCandidateFailed,
                     $"Framework candidate could not be checked: {path}: {exception.Message}", AssemblyDiagnosticSeverity.Warning));
             }
         }
