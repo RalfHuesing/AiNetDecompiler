@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using AiNetDecompiler.Decompilation;
 using AiNetDecompiler.Diagnostics;
 using AiNetDecompiler.References;
@@ -57,7 +58,7 @@ public sealed class AssemblyDecompilerTests
             && diagnostic.Message.Contains("CS1525", StringComparison.Ordinal));
         Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == DiagnosticCodes.DecompiledFileEmptyOrInvalid
             && diagnostic.Message.Contains("Empty/Duplicate.cs", StringComparison.Ordinal)
-            && diagnostic.Severity == AssemblyDiagnosticSeverity.Warning);
+            && !diagnostic.IsError);
         Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Message.Contains("later type", StringComparison.Ordinal));
     }
 
@@ -89,7 +90,7 @@ public sealed class AssemblyDecompilerTests
 
         Assert.False(result.IsComplete);
         Assert.Empty(result.SourcePaths);
-        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Severity == AssemblyDiagnosticSeverity.Error);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.IsError);
     }
 
     [Fact]
@@ -103,7 +104,7 @@ public sealed class AssemblyDecompilerTests
 
         Assert.False(result.IsComplete);
         Assert.Empty(result.SourcePaths);
-        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Severity == AssemblyDiagnosticSeverity.Error);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.IsError);
         Assert.Contains(result.Diagnostics, diagnostic =>
             diagnostic.Message.Contains("managed .NET .dll or .exe", StringComparison.OrdinalIgnoreCase));
     }
@@ -117,7 +118,7 @@ public sealed class AssemblyDecompilerTests
         cancellation.Cancel();
 
         Assert.ThrowsAny<OperationCanceledException>(() => new AssemblyDecompiler().Decompile(assemblyPath,
-            temp.GetPath("stage"), new AssemblyReferenceResolution(null, [], []), cancellation.Token));
+            temp.GetPath("stage"), [], cancellation.Token));
     }
 
     [Fact]
@@ -133,7 +134,7 @@ public sealed class AssemblyDecompilerTests
         }));
 
         Assert.ThrowsAny<OperationCanceledException>(() => decompiler.Decompile(assemblyPath, temp.GetPath("stage"),
-            new AssemblyReferenceResolution(null, [], []), cancellation.Token));
+            [], cancellation.Token));
     }
 
     [Fact]
@@ -163,9 +164,13 @@ public sealed class AssemblyDecompilerTests
     }
 
     [Fact]
-    public void Decompile_UsesDefaultTimeoutOfThreeMinutes()
+    public void CurrentDecompilerVersion_MatchesThePinnedDecompilerPackage()
     {
-        Assert.Equal(TimeSpan.FromSeconds(180), AssemblyDecompiler.DefaultTimeout);
+        var packages = XDocument.Load(Path.Combine(SolutionRootLocator.Find(), "Directory.Packages.props"));
+        var pinned = packages.Descendants("PackageVersion")
+            .Single(element => element.Attribute("Include")?.Value == "ICSharpCode.Decompiler").Attribute("Version")?.Value;
+
+        Assert.Equal(pinned, AssemblyDecompiler.CurrentDecompilerVersion);
     }
 
     [Fact]
@@ -185,24 +190,18 @@ public sealed class AssemblyDecompilerTests
             .ToArray();
 
         var result = new AssemblyDecompiler().Decompile(root, rootDirectory.GetPath("stage"),
-            closure with { References = proven }, CancellationToken.None);
+            proven, CancellationToken.None);
 
         Assert.True(result.IsComplete, string.Join(Environment.NewLine, result.Diagnostics));
         var consumer = Assert.Single(result.SourcePaths, path => Path.GetFileName(path) == "Consumer.cs");
         Assert.Contains("Mode.Second", File.ReadAllText(consumer), StringComparison.Ordinal);
 
         var unresolved = new AssemblyDecompiler().Decompile(root, rootDirectory.GetPath("stage-unresolved"),
-            closure, CancellationToken.None);
+            closure.References, CancellationToken.None);
         var unresolvedConsumer = Assert.Single(unresolved.SourcePaths, path => Path.GetFileName(path) == "Consumer.cs");
         Assert.DoesNotContain("Mode.Second", File.ReadAllText(unresolvedConsumer), StringComparison.Ordinal);
     }
 
     private static DecompilationResult Decompile(AssemblyDecompiler decompiler, string assemblyPath, string stagingDirectory) =>
-        decompiler.Decompile(assemblyPath, stagingDirectory, new AssemblyReferenceResolution(null, [], []), CancellationToken.None);
-
-    private sealed class StubProjectDecompiler(Action<string, CancellationToken> run) : IProjectDecompiler
-    {
-        public void DecompileProject(string assemblyPath, AssemblyReferenceResolution references, string stagingDirectory,
-            CancellationToken cancellationToken) => run(stagingDirectory, cancellationToken);
-    }
+        decompiler.Decompile(assemblyPath, stagingDirectory, [], CancellationToken.None);
 }

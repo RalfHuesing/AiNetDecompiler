@@ -1,6 +1,6 @@
 using System.IO.Enumeration;
 using System.Reflection;
-using System.Security.Cryptography;
+using AiNetDecompiler.Diagnostics;
 using AiNetDecompiler.FileSystem;
 using AiNetDecompiler.References;
 
@@ -8,17 +8,12 @@ namespace AiNetDecompiler.Planning;
 
 internal static class ExportSourceDiscovery
 {
-    internal static IReadOnlyList<string> Expand(ExportArguments arguments)
-    {
-        var expanded = ExpandDetailed(arguments, new Dictionary<string, AssemblyFileInfo>(StringComparer.OrdinalIgnoreCase),
-            new Dictionary<string, ExcludedExportAssembly>(StringComparer.OrdinalIgnoreCase), continueOnErrors: false);
-        if (expanded.Issues.Count > 0) throw new ArgumentException(expanded.Issues[0].Error);
-        return expanded.Paths;
-    }
+    /// <summary>Paths found for the named sources; a source that cannot be searched becomes an issue and the others continue.</summary>
+    internal sealed record ExpandedSources(IReadOnlyList<string> Paths, IReadOnlySet<string> RecursivePaths,
+        IReadOnlySet<string> DirectPaths, IReadOnlyList<ExportPlanIssue> Issues);
 
-    internal static (IReadOnlyList<string> Paths, IReadOnlySet<string> RecursivePaths, IReadOnlySet<string> DirectPaths, IReadOnlyList<ExportPlanIssue> Issues) ExpandDetailed(
-        ExportArguments arguments, IDictionary<string, AssemblyFileInfo> fileInfo,
-        IDictionary<string, ExcludedExportAssembly> exclusions, bool continueOnErrors = true)
+    internal static ExpandedSources Expand(ExportArguments arguments, IDictionary<string, AssemblyFileInfo> fileInfo,
+        IDictionary<string, ExcludedExportAssembly> exclusions)
     {
         ValidateFilenamePatterns(arguments.Includes);
         ValidateFilenamePatterns(arguments.Excludes);
@@ -37,11 +32,8 @@ internal static class ExportSourceDiscovery
                 IReadOnlyList<string> matches;
                 if (recursiveSelection)
                 {
-                    Action<string, string>? reportSearchIssue = continueOnErrors
-                        ? (path, message) => issues.Add(new(path, null, path, message))
-                        : null;
                     matches = FindManagedFiles(full, arguments.Includes.Count == 0 ? ["*"] : arguments.Includes,
-                        arguments.Excludes, fileInfo, exclusions, reportSearchIssue);
+                        arguments.Excludes, fileInfo, exclusions, (path, message) => issues.Add(new(path, null, path, message)));
                 }
                 else if (File.Exists(full))
                 {
@@ -64,14 +56,12 @@ internal static class ExportSourceDiscovery
                     else directPaths.Add(match);
                 }
             }
-            catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException
-                                             or BadImageFormatException or InvalidOperationException)
+            catch (Exception exception) when (FailurePolicy.IsExpected(exception))
             {
-                if (!continueOnErrors) throw;
                 issues.Add(new(source, null, source, exception.Message));
             }
         }
-        return (paths.Order(StringComparer.OrdinalIgnoreCase).ToArray(), recursivePaths, directPaths, issues);
+        return new(paths.Order(StringComparer.OrdinalIgnoreCase).ToArray(), recursivePaths, directPaths, issues);
     }
 
     internal static string? MatchExclusion(string path, IReadOnlyList<string> patterns)
@@ -81,7 +71,7 @@ internal static class ExportSourceDiscovery
         return pattern is null ? null : "exclude:" + pattern;
     }
 
-    internal static string? MatchExclusion(AssemblyReferenceDto reference, IReadOnlyList<string> patterns) =>
+    internal static string? MatchExclusion(AssemblyReferenceEdge reference, IReadOnlyList<string> patterns) =>
         reference.ResolvedPath is { } path
             ? MatchExclusion(path, patterns)
             : null;
@@ -108,8 +98,8 @@ internal static class ExportSourceDiscovery
         var info = GetFileInfo(path, fileInfo);
         if (info.ContentHash is not { } contentHash)
         {
-            using var stream = File.OpenRead(Path.GetFullPath(path));
-            contentHash = Convert.ToHexStringLower(SHA256.HashData(stream));
+            // Lowercase: the hash feeds variant directory names, so its text form is part of the dump layout.
+            contentHash = AssemblyFingerprintCalculator.Create(path).Sha256.ToLowerInvariant();
             info.ContentHash = contentHash;
         }
         return new(info.Identity, contentHash);
@@ -125,7 +115,7 @@ internal static class ExportSourceDiscovery
     private static IReadOnlyList<string> FindManagedFiles(string root, IReadOnlyList<string> filePatterns,
         IReadOnlyList<string> excludes, IDictionary<string, AssemblyFileInfo> fileInfo,
         IDictionary<string, ExcludedExportAssembly> exclusions,
-        Action<string, string>? reportIssue = null)
+        Action<string, string> reportIssue)
     {
         var matches = new List<string>();
         var pending = new Stack<string>();
@@ -133,36 +123,32 @@ internal static class ExportSourceDiscovery
         while (pending.TryPop(out var directory))
         {
             try { PathSafety.RejectReparseAncestors(directory); }
-            catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception exception) when (FailurePolicy.IsExpected(exception))
             {
-                if (reportIssue is null) throw;
-                reportIssue?.Invoke(directory, exception.Message);
+                reportIssue(directory, exception.Message);
                 continue;
             }
             string[] entries;
             try { entries = Directory.EnumerateFileSystemEntries(directory).Order(StringComparer.OrdinalIgnoreCase).ToArray(); }
-            catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception exception) when (FailurePolicy.IsExpected(exception))
             {
-                if (reportIssue is null) throw;
-                reportIssue?.Invoke(directory, exception.Message);
+                reportIssue(directory, exception.Message);
                 continue;
             }
             foreach (var entry in entries)
             {
                 FileAttributes attributes;
                 try { attributes = File.GetAttributes(entry); }
-                catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException)
+                catch (Exception exception) when (FailurePolicy.IsExpected(exception))
                 {
-                    reportIssue?.Invoke(entry, exception.Message);
+                    reportIssue(entry, exception.Message);
                     continue;
                 }
                 if ((attributes & FileAttributes.Directory) != 0)
                 {
                     if ((attributes & FileAttributes.ReparsePoint) != 0)
                     {
-                        if (reportIssue is null)
-                            throw new InvalidOperationException($"Reparse-point source directory cannot be searched: {entry}");
-                        reportIssue?.Invoke(entry, $"Reparse-point source directory cannot be searched: {entry}");
+                        reportIssue(entry, $"Reparse-point source directory cannot be searched: {entry}");
                         continue;
                     }
                     pending.Push(entry);
@@ -176,21 +162,16 @@ internal static class ExportSourceDiscovery
                     continue;
                 }
                 var name = Path.GetFileName(entry);
-                var matchingPatterns = new List<int>();
-                for (var patternIndex = 0; patternIndex < filePatterns.Count; patternIndex++)
-                    if (FileSystemName.MatchesSimpleExpression(filePatterns[patternIndex], name, ignoreCase: true))
-                        matchingPatterns.Add(patternIndex);
-                if (matchingPatterns.Count == 0) continue;
+                if (!filePatterns.Any(pattern => FileSystemName.MatchesSimpleExpression(pattern, name, ignoreCase: true))) continue;
                 try
                 {
                     PathSafety.RejectReparseAncestors(entry);
                     _ = GetFileInfo(entry, fileInfo);
                 }
                 catch (BadImageFormatException) { continue; }
-                catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
+                catch (Exception exception) when (FailurePolicy.IsExpected(exception))
                 {
-                    if (reportIssue is null) throw;
-                    reportIssue?.Invoke(entry, exception.Message);
+                    reportIssue(entry, exception.Message);
                     continue;
                 }
                 matches.Add(Path.GetFullPath(entry));
@@ -206,7 +187,7 @@ internal static class ExportSourceDiscovery
             || extension.Equals(".exe", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static AssemblyIdentityDto ReadManagedIdentity(string path)
+    private static AssemblyIdentity ReadManagedIdentity(string path)
     {
         if (!IsSupportedExtension(path))
             throw new ArgumentException($"Input must be a managed DLL or EXE: {path}");
@@ -217,11 +198,11 @@ internal static class ExportSourceDiscovery
             Convert.ToHexStringLower(name.GetPublicKeyToken() ?? []));
     }
 
-    internal sealed class AssemblyFileInfo(AssemblyIdentityDto identity)
+    internal sealed class AssemblyFileInfo(AssemblyIdentity identity)
     {
-        internal AssemblyIdentityDto Identity { get; } = identity;
+        internal AssemblyIdentity Identity { get; } = identity;
         internal string? ContentHash { get; set; }
     }
 
-    internal sealed record HashedAssemblyFile(AssemblyIdentityDto Identity, string ContentHash);
+    internal sealed record HashedAssemblyFile(AssemblyIdentity Identity, string ContentHash);
 }

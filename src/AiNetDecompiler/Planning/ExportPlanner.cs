@@ -7,14 +7,14 @@ namespace AiNetDecompiler.Planning;
 internal static class ExportPlanner
 {
     internal static ExportPlan Create(ExportArguments arguments,
-        Func<string, Func<AssemblyReferenceDto, bool>, ExportReferenceClosure>? resolve = null)
+        Func<string, Func<AssemblyReferenceEdge, bool>, AssemblyReferenceClosure>? resolve = null)
     {
         resolve ??= (path, traverse) => ExportReferenceResolver.Resolve(path, traverse);
         var output = Path.TrimEndingDirectorySeparator(Path.GetFullPath(arguments.OutputDirectory));
         ValidateSourceOutputOverlap(arguments.Sources, output);
         var fileInfo = new Dictionary<string, ExportSourceDiscovery.AssemblyFileInfo>(StringComparer.OrdinalIgnoreCase);
         var exclusions = new Dictionary<string, ExcludedExportAssembly>(StringComparer.OrdinalIgnoreCase);
-        var expanded = ExportSourceDiscovery.ExpandDetailed(arguments, fileInfo, exclusions);
+        var expanded = ExportSourceDiscovery.Expand(arguments, fileInfo, exclusions);
         var issues = expanded.Issues.ToList();
         var selection = SelectExplicitSources(expanded, fileInfo, issues);
         var nodes = CollectReferenceClosures(arguments, output, selection, resolve, fileInfo, exclusions, issues);
@@ -25,15 +25,14 @@ internal static class ExportPlanner
     }
 
     private static ExplicitSelection SelectExplicitSources(
-        (IReadOnlyList<string> Paths, IReadOnlySet<string> RecursivePaths, IReadOnlySet<string> DirectPaths, IReadOnlyList<ExportPlanIssue> Issues) expanded,
+        ExportSourceDiscovery.ExpandedSources expanded,
         Dictionary<string, ExportSourceDiscovery.AssemblyFileInfo> fileInfo, List<ExportPlanIssue> issues)
     {
         var explicitPaths = expanded.Paths;
         foreach (var path in explicitPaths)
         {
             try { _ = ExportSourceDiscovery.GetFileInfo(path, fileInfo); }
-            catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException
-                                             or BadImageFormatException or InvalidOperationException)
+            catch (Exception exception) when (FailurePolicy.IsExpected(exception))
             {
                 issues.Add(new(path, path, Path.GetFileName(path), exception.Message));
             }
@@ -56,7 +55,7 @@ internal static class ExportPlanner
 
     private static Dictionary<string, PlannedNode> CollectReferenceClosures(ExportArguments arguments, string output,
         ExplicitSelection selection,
-        Func<string, Func<AssemblyReferenceDto, bool>, ExportReferenceClosure> resolve,
+        Func<string, Func<AssemblyReferenceEdge, bool>, AssemblyReferenceClosure> resolve,
         Dictionary<string, ExportSourceDiscovery.AssemblyFileInfo> fileInfo,
         Dictionary<string, ExcludedExportAssembly> exclusions, List<ExportPlanIssue> issues)
     {
@@ -68,7 +67,7 @@ internal static class ExportPlanner
         {
             string source;
             try { source = Path.GetFullPath(queued.Path); }
-            catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+            catch (Exception exception) when (FailurePolicy.IsExpected(exception))
             {
                 issues.Add(new(queued.Path, queued.Path, Path.GetFileName(queued.Path), exception.Message));
                 continue;
@@ -98,8 +97,7 @@ internal static class ExportPlanner
                     throw new InvalidOperationException($"Reference closure could not establish the root identity: {string.Join("; ", closure.Diagnostics.Select(item => item.Message))}");
                 nodes[source] = new(source, info.Identity, info.ContentHash, closure);
             }
-            catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException
-                                             or BadImageFormatException or InvalidOperationException)
+            catch (Exception exception) when (FailurePolicy.IsExpected(exception))
             {
                 issues.Add(new(source, source, Path.GetFileName(source), exception.Message));
                 continue;
@@ -140,7 +138,7 @@ internal static class ExportPlanner
             var closureDiagnostics = node.DirectClosure.Diagnostics.ToList();
             if (node.LimitEdges.Count > 0)
                 closureDiagnostics.Add(new(DiagnosticCodes.ReferenceBoundary, $"Reference closure reached the configured depth or node limit from '{node.SourcePath}'.", true));
-            var closure = new ExportReferenceClosure(node.Identity, references, closureDiagnostics,
+            var closure = new AssemblyReferenceClosure(node.Identity, references, closureDiagnostics,
                 node.DirectClosure.IsComplete && node.LimitEdges.Count == 0);
             if (!closure.IsComplete)
                 issues.Add(new(node.SourcePath, node.SourcePath, Path.Combine(ExportLayoutPlanner.GetOwnerDirectory(node.SourcePath), Path.GetFileName(node.SourcePath)),
@@ -184,8 +182,7 @@ internal static class ExportPlanner
                     }
                     canonicalReferences[path] = representativePath;
                 }
-                catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException
-                                                 or BadImageFormatException or InvalidOperationException)
+                catch (Exception exception) when (FailurePolicy.IsExpected(exception))
                 {
                     invalidAssemblies.Add(item.SourcePath);
                     issues.Add(new(item.SourcePath, item.SourcePath, Path.Combine(ExportLayoutPlanner.GetOwnerDirectory(item.SourcePath), Path.GetFileName(item.SourcePath)),
@@ -238,7 +235,7 @@ internal static class ExportPlanner
         };
     }
 
-    private static string IdentityHashKey(AssemblyIdentityDto identity, string hash) =>
+    private static string IdentityHashKey(AssemblyIdentity identity, string hash) =>
         string.Join("|", identity.Name, identity.Version, identity.Culture, identity.PublicKeyToken, hash);
 
     private static void ValidateSourceOutputOverlap(IReadOnlyList<string> sources, string output)
@@ -265,13 +262,13 @@ internal static class ExportPlanner
 
     private sealed record DeduplicatedAssemblies(List<PlannedAssembly> Assemblies, Dictionary<string, string> CanonicalReferences);
 
-    private sealed class PlannedNode(string sourcePath, AssemblyIdentityDto identity, string contentHash,
-        ExportReferenceClosure directClosure)
+    private sealed class PlannedNode(string sourcePath, AssemblyIdentity identity, string contentHash,
+        AssemblyReferenceClosure directClosure)
     {
         internal string SourcePath { get; } = sourcePath;
-        internal AssemblyIdentityDto Identity { get; } = identity;
+        internal AssemblyIdentity Identity { get; } = identity;
         internal string ContentHash { get; } = contentHash;
-        internal ExportReferenceClosure DirectClosure { get; } = directClosure;
+        internal AssemblyReferenceClosure DirectClosure { get; } = directClosure;
         internal HashSet<string> LimitEdges { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 }

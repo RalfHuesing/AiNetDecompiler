@@ -13,27 +13,44 @@ namespace AiNetDecompiler.Tests.Planning;
 public sealed class ExportPlanningTests
 {
     [Fact]
-    public void Expand_SortsDeduplicatesExactSourcesAndRejectsLegacyPatterns()
+    public void Plan_SortsDeduplicatesExactSourcesAndRejectsLegacyPatterns()
     {
         using var temp = TestTempDirectory.Create("export-input-");
         var second = Emit(temp.GetPath("B.dll"), "B");
         var first = Emit(temp.GetPath("A.dll"), "A");
         var other = Emit(temp.GetPath("nested/C.dll"), "C");
-        Assert.Equal([first, second, other], Expand(second, first, other, first));
-        Assert.Throws<ArgumentException>(() => Expand(temp.GetPath("*/A.dll")));
-        Assert.Throws<ArgumentException>(() => Expand(temp.GetPath("**.dll")));
-        Assert.Throws<ArgumentException>(() => Expand(temp.GetPath("Absent*.dll")));
+        Assert.Equal([first, second, other], PlannedSources(temp, second, first, other, first));
+        Assert.Throws<ArgumentException>(() => PlannedSources(temp, temp.GetPath("*/A.dll")));
+        Assert.Throws<ArgumentException>(() => PlannedSources(temp, temp.GetPath("**.dll")));
+        Assert.Throws<ArgumentException>(() => PlannedSources(temp, temp.GetPath("Absent*.dll")));
         File.WriteAllText(temp.GetPath("native.dll"), "not managed");
-        Assert.Throws<BadImageFormatException>(() => Expand(temp.GetPath("native.dll")));
+        var nativePlan = ExportPlanner.Create(new(temp.GetPath("dump"), [temp.GetPath("native.dll")]));
+        Assert.Empty(nativePlan.Assemblies);
+        Assert.Contains(nativePlan.Issues, issue => issue.Input == temp.GetPath("native.dll"));
         File.Copy(first, temp.GetPath("A.exe"));
-        Assert.Equal([temp.GetPath("A.exe")], Expand(temp.GetPath("A.exe")));
+        Assert.Equal([temp.GetPath("A.exe")], PlannedSources(temp, temp.GetPath("A.exe")));
     }
 
-    private static IReadOnlyList<string> Expand(params string[] sources) =>
-        ExportSourceDiscovery.Expand(new ExportArguments("unused", sources));
+    private static string[] PlannedSources(TestTempDirectory temp, params string[] sources) =>
+        PlannedSources(ExportPlanner.Create(new ExportArguments(temp.GetPath("dump"), sources)));
+
+    private static string[] PlannedSources(ExportPlan plan) =>
+        plan.Assemblies.Select(item => item.SourcePath).Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
     [Fact]
-    public void Expand_RecursesDirectoriesAndFilenamePatternsAcrossManagedDllsAndExecutables()
+    public void Plan_HashesSourcesAsLowercaseHexBecauseTheHashFeedsVariantDirectoryNames()
+    {
+        using var temp = TestTempDirectory.Create("export-hash-case-");
+        var source = Emit(temp.GetPath("A.dll"), "A");
+
+        var item = Assert.Single(ExportPlanner.Create(new(temp.GetPath("dump"), [source])).Assemblies);
+
+        Assert.Matches("^[0-9a-f]{64}$", item.ContentHash);
+        Assert.Equal(AssemblyFingerprintCalculator.Create(source).Sha256.ToLowerInvariant(), item.ContentHash);
+    }
+
+    [Fact]
+    public void Plan_RecursesDirectoriesAndFilenamePatternsAcrossManagedDllsAndExecutables()
     {
         using var temp = TestTempDirectory.Create("export-recursive-input-");
         var sourceDirectory = temp.GetPath("sources");
@@ -42,17 +59,18 @@ public sealed class ExportPlanningTests
         var deepExe = Emit(Path.Combine(sourceDirectory, "nested", "deep", "Tool.exe"), "Tool");
         File.WriteAllText(Path.Combine(sourceDirectory, "native.dll"), "not managed");
         File.WriteAllText(Path.Combine(sourceDirectory, "nested", "notes.txt"), "ignored");
+        var arguments = new ExportArguments(temp.GetPath("dump"), [sourceDirectory]);
 
         Assert.Equal(new[] { rootDll, nestedDll, deepExe }.Order(StringComparer.OrdinalIgnoreCase),
-            Expand(sourceDirectory));
+            PlannedSources(ExportPlanner.Create(arguments)));
         Assert.Equal(new[] { rootDll, nestedDll }.Order(StringComparer.OrdinalIgnoreCase),
-            ExportSourceDiscovery.Expand(new ExportArguments(temp.GetPath("dump"), [sourceDirectory]) { Includes = ["*.dll"] }));
-        Assert.Equal([deepExe], ExportSourceDiscovery.Expand(new ExportArguments(temp.GetPath("dump"), [sourceDirectory]) { Includes = ["*.exe"] }));
-        Assert.Empty(ExportSourceDiscovery.Expand(new ExportArguments(temp.GetPath("dump"), [sourceDirectory]) { Includes = ["native*.dll"] }));
+            PlannedSources(ExportPlanner.Create(arguments with { Includes = ["*.dll"] })));
+        Assert.Equal([deepExe], PlannedSources(ExportPlanner.Create(arguments with { Includes = ["*.exe"] })));
+        Assert.Empty(ExportPlanner.Create(arguments with { Includes = ["native*.dll"] }).Assemblies);
     }
 
     [Fact]
-    public void Expand_AppliesGlobalOrIncludesAcrossDirectoriesAndKeepsExplicitFiles()
+    public void Plan_AppliesGlobalOrIncludesAcrossDirectoriesAndKeepsExplicitFiles()
     {
         using var temp = TestTempDirectory.Create("export-filtered-directory-");
         var sources = temp.GetPath("sources");
@@ -66,13 +84,13 @@ public sealed class ExportPlanningTests
         var explicitFile = Emit(temp.GetPath("Explicit.dll"), "Explicit");
 
         Assert.Equal(new[] { fooExe, barDll, secondDll, explicitFile }.Order(StringComparer.OrdinalIgnoreCase),
-            ExportSourceDiscovery.Expand(new ExportArguments(temp.GetPath("dump"), [sources, secondSource, explicitFile])
-            { Includes = ["FOO?.exe", "foo*.exe", "*BAR*.dll", "Absent*.dll"] }));
-        Assert.Empty(ExportSourceDiscovery.Expand(new ExportArguments(temp.GetPath("dump"), [sources]) { Includes = ["absent*.exe"] }));
+            PlannedSources(ExportPlanner.Create(new ExportArguments(temp.GetPath("dump"), [sources, secondSource, explicitFile])
+            { Includes = ["FOO?.exe", "foo*.exe", "*BAR*.dll", "Absent*.dll"] })));
+        Assert.Empty(ExportPlanner.Create(new ExportArguments(temp.GetPath("dump"), [sources]) { Includes = ["absent*.exe"] }).Assemblies);
     }
 
     [Fact]
-    public void Expand_ExcludesDirectoryFilesAndExplicitFilesCaseInsensitively()
+    public void Plan_ExcludesDirectoryFilesAndExplicitFilesCaseInsensitively()
     {
         using var temp = TestTempDirectory.Create("export-excluded-sources-");
         var sources = temp.GetPath("sources");
@@ -81,7 +99,10 @@ public sealed class ExportPlanningTests
         var arguments = new ExportArguments(temp.GetPath("dump"), [sources, excluded])
         { Excludes = ["devexpress?.DLL", "Absent*.dll"] };
 
-        Assert.Equal([selected], ExportSourceDiscovery.Expand(arguments));
+        var plan = ExportPlanner.Create(arguments);
+
+        Assert.Equal([selected], PlannedSources(plan));
+        Assert.Equal(excluded, Assert.Single(plan.Exclusions).SourcePath);
     }
 
     [Fact]
@@ -128,7 +149,7 @@ public sealed class ExportPlanningTests
     }
 
     [Fact]
-    public void Expand_RejectsReparseDirectoryInsteadOfFollowingItOutsideSourceRoot()
+    public void Plan_RejectsReparseDirectoryInsteadOfFollowingItOutsideSourceRoot()
     {
         using var temp = TestTempDirectory.Create("export-recursive-junction-");
         var sources = temp.GetPath("sources");
@@ -140,8 +161,8 @@ public sealed class ExportPlanningTests
         DirectoryJunction.Create(link, outside);
         try
         {
-            Assert.Throws<InvalidOperationException>(() => Expand(sources));
             var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [sources]));
+            Assert.DoesNotContain(plan.Assemblies, item => item.Identity.Name == "External");
             Assert.Contains(plan.Assemblies, item => item.SourcePath == local);
             Assert.Contains(plan.Issues, issue => issue.Error.Contains("Reparse-point source directory", StringComparison.Ordinal));
         }
@@ -159,7 +180,7 @@ public sealed class ExportPlanningTests
         var runtime = Emit(temp.GetPath("runtime/Vendor.Runtime.dll"), "Vendor.Runtime");
         var system = Emit(temp.GetPath("System.Hidden.dll"), "System.Hidden", ["Explicit.Dependency"]);
         var explicitDependency = Emit(temp.GetPath("Explicit.Dependency.dll"), "Explicit.Dependency");
-        ExportReferenceClosure Resolve(string path, Func<AssemblyReferenceDto, bool> traverse)
+        AssemblyReferenceClosure Resolve(string path, Func<AssemblyReferenceEdge, bool> traverse)
         {
             var result = new AssemblyReferenceResolver(new AssemblyGacCandidateSource([gacRoot]), [runtime],
                 traverseReference: traverse).Resolve(path);
@@ -236,7 +257,7 @@ public sealed class ExportPlanningTests
         paths.Add(singleton);
         var output = temp.GetPath("dump");
         var issueSource = paths[0];
-        ExportReferenceClosure Resolve(string path, Func<AssemblyReferenceDto, bool> _)
+        AssemblyReferenceClosure Resolve(string path, Func<AssemblyReferenceEdge, bool> _)
         {
             var identity = AssemblyName.GetAssemblyName(path);
             return new(new(identity.Name!, identity.Version!.ToString(), "neutral", ""), [], [], path != issueSource);
@@ -383,11 +404,11 @@ public sealed class ExportPlanningTests
         var older = Emit(Path.Combine(sources, "old", "Shared.dll"), "Shared", version: new Version(1, 0, 0, 0));
         var newer = Emit(Path.Combine(sources, "new", "Shared.dll"), "Shared", version: new Version(2, 0, 0, 0));
         var root = Emit(Path.Combine(sources, "Root.dll"), "Root", ["Shared"], new Version(1, 0, 0, 0));
-        ExportReferenceClosure Resolve(string path, Func<AssemblyReferenceDto, bool> _)
+        AssemblyReferenceClosure Resolve(string path, Func<AssemblyReferenceEdge, bool> _)
         {
             var identity = AssemblyName.GetAssemblyName(path);
             var references = path == root
-                ? new[] { new AssemblyReferenceDto("Shared", "1.0.0.0", "neutral", true, older, ResolutionProvenance: "adjacent") }
+                ? new[] { new AssemblyReferenceEdge("Shared", "1.0.0.0", "neutral", true, older, ResolutionProvenance: "adjacent") }
                 : [];
             return new(new(identity.Name!, identity.Version!.ToString(), "neutral", ""), references, [], true);
         }
@@ -407,7 +428,7 @@ public sealed class ExportPlanningTests
         var left = Emit(temp.GetPath("Left.dll"), "Left");
         var right = Emit(temp.GetPath("Right.dll"), "Right");
         var shared = Emit(temp.GetPath("Shared.dll"), "Shared");
-        var edges = new Dictionary<string, AssemblyReferenceDto[]>(StringComparer.OrdinalIgnoreCase)
+        var edges = new Dictionary<string, AssemblyReferenceEdge[]>(StringComparer.OrdinalIgnoreCase)
         {
             [root] = [Edge("Left", left), Edge("Right", right)],
             [left] = [Edge("Shared", shared)],
@@ -415,7 +436,7 @@ public sealed class ExportPlanningTests
             [shared] = [],
         };
         var calls = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        ExportReferenceClosure Resolve(string path, Func<AssemblyReferenceDto, bool> traverse)
+        AssemblyReferenceClosure Resolve(string path, Func<AssemblyReferenceEdge, bool> traverse)
         {
             calls[path] = calls.GetValueOrDefault(path) + 1;
             Assert.False(traverse(new("DirectOnlyProbe", "1.0.0.0", "neutral", false)));
@@ -435,7 +456,7 @@ public sealed class ExportPlanningTests
         Assert.Single(plan.Assemblies.Single(item => item.SourcePath == left).Closure.References);
         Assert.Single(plan.Assemblies.Single(item => item.SourcePath == right).Closure.References);
 
-        static AssemblyReferenceDto Edge(string name, string path) =>
+        static AssemblyReferenceEdge Edge(string name, string path) =>
             new(name, "1.0.0.0", "neutral", true, path, ResolutionProvenance: "adjacent");
     }
 
@@ -489,10 +510,10 @@ public sealed class ExportPlanningTests
         File.Copy(dependency, alias);
         var original = new[]
         {
-            new AssemblyReferenceDto("Dependency", "1.0.0.0", "neutral", true, dependency, ResolutionProvenance: "adjacent"),
-            new AssemblyReferenceDto("Dependency", "1.0.0.0", "neutral", true, alias, ResolutionProvenance: "gac"),
+            new AssemblyReferenceEdge("Dependency", "1.0.0.0", "neutral", true, dependency, ResolutionProvenance: "adjacent"),
+            new AssemblyReferenceEdge("Dependency", "1.0.0.0", "neutral", true, alias, ResolutionProvenance: "gac"),
         };
-        ExportReferenceClosure Resolve(string path, Func<AssemblyReferenceDto, bool> _) =>
+        AssemblyReferenceClosure Resolve(string path, Func<AssemblyReferenceEdge, bool> _) =>
             new(new(path == source ? "Root" : "Dependency", "1.0.0.0", "neutral", ""), path == source ? original : [], [], true);
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]), Resolve);
         Assert.Equal(2, plan.Assemblies.Count);

@@ -1,6 +1,5 @@
 using System.CommandLine;
 using System.CommandLine.Invocation;
-using System.CommandLine.Help;
 using AiNetDecompiler.Planning;
 
 namespace AiNetDecompiler.CommandLine;
@@ -18,17 +17,6 @@ internal static class ExportCommandLine
         var result = command.Parse(args);
         var exitCode = await result.InvokeAsync(new InvocationConfiguration { Output = output, Error = errors }).ConfigureAwait(false);
         return result.Errors.Count > 0 && exitCode == 1 ? 2 : exitCode;
-    }
-
-    internal static bool TryParse(string[] args, out ExportArguments? parsed, out string? error)
-    {
-        var command = CreateCommand(out var readArguments);
-        var result = command.Parse(args);
-        error = result.Errors.Count > 0 ? string.Join(Environment.NewLine, result.Errors.Select(item => item.Message)) : null;
-        if (error is null && result.Action is HelpAction or DocumentationAction)
-            error = "Help and documentation do not describe an export invocation.";
-        parsed = error is null ? readArguments(result) : null;
-        return error is null;
     }
 
     private static RootCommand CreateCommand(out Func<ParseResult, ExportArguments> readArguments)

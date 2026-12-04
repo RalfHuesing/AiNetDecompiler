@@ -2,12 +2,12 @@ using AiNetDecompiler.References;
 
 namespace AiNetDecompiler.Planning;
 
-internal sealed record FilteredExportReference(AssemblyReferenceDto Reference, string Rule);
-internal sealed record PlannedAssembly(string SourcePath, string ChildPath, AssemblyIdentityDto Identity,
-    bool IsExplicit, ExportReferenceClosure Closure, IReadOnlyList<FilteredExportReference> FilteredReferences)
+internal sealed record FilteredExportReference(AssemblyReferenceEdge Reference, string Rule);
+internal sealed record PlannedAssembly(string SourcePath, string ChildPath, AssemblyIdentity Identity,
+    bool IsExplicit, AssemblyReferenceClosure Closure, IReadOnlyList<FilteredExportReference> FilteredReferences)
 {
     // Original closure edges retain their provenance; decompilation gets one proven path per identity.
-    internal IReadOnlyList<AssemblyReferenceDto> DecompilationReferences { get; init; } = Closure.References;
+    internal IReadOnlyList<AssemblyReferenceEdge> DecompilationReferences { get; init; } = Closure.References;
     internal string ContentHash { get; init; } = "";
     internal string ChildRelativePath { get; init; } = "";
 }

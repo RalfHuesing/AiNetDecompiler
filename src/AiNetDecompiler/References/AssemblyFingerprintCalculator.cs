@@ -24,7 +24,7 @@ internal static class AssemblyFingerprintCalculator
         diagnostic = null;
         if (string.IsNullOrWhiteSpace(assemblyPath))
         {
-            diagnostic = new(DiagnosticCodes.AssemblyPathMissing, "Assembly path is missing or empty.", AssemblyDiagnosticSeverity.Error);
+            diagnostic = new(DiagnosticCodes.AssemblyPathMissing, "Assembly path is missing or empty.", IsError: true);
             return false;
         }
 
@@ -33,9 +33,9 @@ internal static class AssemblyFingerprintCalculator
             fingerprint = Create(assemblyPath);
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (FailurePolicy.IsExpected(ex))
         {
-            diagnostic = new(DiagnosticCodes.FingerprintFailed, $"Assembly fingerprint could not be calculated: {ex.Message}", AssemblyDiagnosticSeverity.Error);
+            diagnostic = new(DiagnosticCodes.FingerprintFailed, $"Assembly fingerprint could not be calculated: {ex.Message}", IsError: true);
             return false;
         }
     }

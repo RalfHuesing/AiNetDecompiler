@@ -21,7 +21,7 @@ internal sealed class AssemblyFrameworkCandidateSource
         ]);
     }
 
-    internal string? Find(AssemblyReferenceDto reference, string referringPath,
+    internal string? Find(AssemblyReferenceEdge reference, string referringPath,
         ICollection<AssemblyDiagnostic> diagnostics)
     {
         if (reference.Name.IndexOfAny(['/', '\\', '*', '?']) >= 0
@@ -44,11 +44,10 @@ internal sealed class AssemblyFrameworkCandidateSource
                 if (referringArchitecture is not null && architecture is not null && architecture != referringArchitecture) continue;
                 return path;
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-                                              or BadImageFormatException or ArgumentException or InvalidOperationException)
+            catch (Exception exception) when (FailurePolicy.IsExpected(exception))
             {
                 diagnostics.Add(new(DiagnosticCodes.FrameworkCandidateFailed,
-                    $"Framework candidate could not be checked: {path}: {exception.Message}", AssemblyDiagnosticSeverity.Warning));
+                    $"Framework candidate could not be checked: {path}: {exception.Message}"));
             }
         }
         return null;

@@ -1,48 +1,55 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using AiNetDecompiler.Diagnostics;
+using AiNetDecompiler.FileSystem;
 using AiNetDecompiler.References;
 
 namespace AiNetDecompiler.Decompilation;
 
 internal sealed record AssemblyProjectExportResult(bool IsComplete, string? ProjectRelativePath,
     IReadOnlyList<string> SourceRelativePaths, string? ContentHash, string DecompilerVersion,
-    IReadOnlyList<ExportReferenceDiagnostic> Diagnostics);
+    IReadOnlyList<AssemblyDiagnostic> Diagnostics);
 
 /// <summary>Stages a validated whole project using only the caller's proven dependency snapshot.</summary>
 internal static class AssemblyProjectExporter
 {
+    internal const string NoUsableOutputMessage = "Decompilation produced no usable project or C# source files.";
+
     internal static Task<AssemblyProjectExportResult> ExportAsync(string sourcePath, string stagingDirectory,
-        AssemblyIdentityDto expectedIdentity, string expectedContentHash,
-        IReadOnlyList<AssemblyReferenceDto> provenReferences, CancellationToken cancellationToken = default) =>
+        AssemblyIdentity expectedIdentity, string expectedContentHash,
+        IReadOnlyList<AssemblyReferenceEdge> provenReferences, CancellationToken cancellationToken = default,
+        AssemblyDecompiler? decompiler = null) =>
         Task.Run(() => Export(sourcePath, stagingDirectory, expectedIdentity, expectedContentHash, provenReferences,
-            cancellationToken), cancellationToken);
+            decompiler ?? new AssemblyDecompiler(), cancellationToken), cancellationToken);
 
     private static AssemblyProjectExportResult Export(string sourcePath, string stagingDirectory,
-        AssemblyIdentityDto expectedIdentity, string expectedContentHash,
-        IReadOnlyList<AssemblyReferenceDto> provenReferences, CancellationToken cancellationToken)
+        AssemblyIdentity expectedIdentity, string expectedContentHash,
+        IReadOnlyList<AssemblyReferenceEdge> provenReferences, AssemblyDecompiler decompiler,
+        CancellationToken cancellationToken)
     {
-        var diagnostics = new List<ExportReferenceDiagnostic>();
+        var diagnostics = new List<AssemblyDiagnostic>();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
             var source = Path.GetFullPath(sourcePath);
             var stage = Path.GetFullPath(stagingDirectory);
             if (!Directory.Exists(stage) || Directory.EnumerateFileSystemEntries(stage).Any()
-                || source.StartsWith(Path.TrimEndingDirectorySeparator(stage) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                || PathSafety.IsWithin(source, stage))
                 throw new InvalidOperationException("Export requires an empty staging directory separate from its input.");
-            ValidateSnapshot(source, expectedIdentity, expectedContentHash, provenReferences);
-            var fingerprint = AssemblyFingerprintCalculator.Create(source);
-            var resolution = new AssemblyReferenceResolution(expectedIdentity, provenReferences, []);
-            var result = new AssemblyDecompiler().Decompile(source, stage, resolution, cancellationToken);
-            var export = ValidateGeneratedOutput(stage, result, fingerprint.Sha256, cancellationToken);
+            var contentHash = ValidateSnapshot(source, expectedIdentity, expectedContentHash, provenReferences);
+            var result = decompiler.Decompile(source, stage, provenReferences, cancellationToken);
+            // A failure below must still report why the decompiler produced nothing (timeout, native image, no project).
+            diagnostics.AddRange(result.Diagnostics);
+            var export = ValidateGeneratedOutput(stage, result, contentHash, cancellationToken);
             ValidateSnapshot(source, expectedIdentity, expectedContentHash, provenReferences);
             return export;
         }
-        catch (Exception ex) when (IsRecoverableFailure(ex))
+        catch (Exception ex) when (FailurePolicy.IsRecoverable(ex))
         {
-            diagnostics.Add(new(DiagnosticCodes.ExportValidationFailed, ex.Message, true));
+            diagnostics.Add(new(DiagnosticCodes.ExportValidationFailed, ex.Message, IsError: true));
             return new(false, null, [], null, AssemblyDecompiler.CurrentDecompilerVersion, diagnostics);
         }
     }
@@ -52,7 +59,7 @@ internal static class AssemblyProjectExporter
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (result.ProjectFilePath is null || result.SourcePaths.Count == 0)
-            throw new InvalidDataException("Decompilation produced no usable project or C# source files.");
+            throw new InvalidDataException(NoUsableOutputMessage);
 
         var stage = Path.GetFullPath(stagingDirectory);
         var projectPath = Path.GetRelativePath(stage, result.ProjectFilePath);
@@ -61,12 +68,10 @@ internal static class AssemblyProjectExporter
         var repairedProject = !IsValidProjectDocument(result.ProjectFilePath);
         if (repairedProject) WriteMinimalProject(result.ProjectFilePath, sourcePaths);
 
-        var diagnostics = result.Diagnostics.Select(item => new ExportReferenceDiagnostic(
-            item.Code, item.Message, item.Severity == AssemblyDiagnosticSeverity.Error)).ToList();
+        var diagnostics = result.Diagnostics.ToList();
         if (repairedProject)
             diagnostics.Add(new(DiagnosticCodes.ExportProjectRepaired,
-                "The generated project file was empty or invalid XML and was replaced with a minimal project; decompiled C# files were retained.",
-                false));
+                "The generated project file was empty or invalid XML and was replaced with a minimal project; decompiled C# files were retained."));
         var isComplete = result.IsComplete && diagnostics.Count == 0;
         return new(isComplete, projectPath, sourcePaths, contentHash,
             AssemblyDecompiler.CurrentDecompilerVersion, diagnostics);
@@ -97,14 +102,6 @@ internal static class AssemblyProjectExporter
             throw new InvalidDataException("Repaired project file is not valid XML.");
     }
 
-    /// <summary>Classifies per-assembly failures without hiding cancellation or fatal process errors.</summary>
-    internal static bool IsRecoverableFailure(Exception exception) =>
-        exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException
-            or AccessViolationException or AppDomainUnloadedException or ThreadAbortException)
-        && (exception is AggregateException aggregate
-            ? aggregate.InnerExceptions.All(IsRecoverableFailure)
-            : exception.InnerException is null || IsRecoverableFailure(exception.InnerException));
-
     /// <summary>Checks generated relative paths before returning or publishing a staged export.</summary>
     internal static void ValidateArtifacts(string stagingDirectory, string projectRelativePath, IReadOnlyList<string> sourceRelativePaths)
     {
@@ -118,34 +115,33 @@ internal static class AssemblyProjectExporter
             if (string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath))
                 throw new InvalidDataException("Generated artifact must have a relative staging path.");
             var path = Path.GetFullPath(Path.Combine(stage, relativePath));
-            if (!path.StartsWith(stage + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            if (!PathSafety.IsWithin(path, stage) || path.Equals(stage, StringComparison.OrdinalIgnoreCase)
                 || !Path.GetExtension(path).Equals(extension, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"Generated artifact escaped staging or has an invalid extension: {relativePath}");
-            var attributes = File.GetAttributes(path);
-            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+            PathSafety.RejectReparseAncestors(path);
+            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.Device)) != 0)
                 throw new InvalidDataException($"Generated artifact is not a regular file: {relativePath}");
-            for (string? ancestor = Path.GetDirectoryName(path); ancestor is not null; ancestor = Path.GetDirectoryName(ancestor))
-                if ((File.GetAttributes(ancestor) & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException($"Generated artifact has a reparse-point ancestor: {relativePath}");
         }
     }
 
-    private static void ValidateSnapshot(string source, AssemblyIdentityDto expectedIdentity, string expectedHash,
-        IReadOnlyList<AssemblyReferenceDto> references)
+    /// <summary>Verifies identity, source and dependency bytes against the plan and returns the verified source hash.</summary>
+    private static string ValidateSnapshot(string source, AssemblyIdentity expectedIdentity, string expectedHash,
+        IReadOnlyList<AssemblyReferenceEdge> references)
     {
         using (var stream = File.OpenRead(source))
-        using (var pe = new System.Reflection.PortableExecutable.PEReader(stream))
+        using (var pe = new PEReader(stream))
         {
             if (!pe.HasMetadata || pe.PEHeaders.CorHeader is null) throw new BadImageFormatException("Source is not a managed PE image.");
-            var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+            var reader = pe.GetMetadataReader();
             if (!reader.IsAssembly) throw new BadImageFormatException("Source has no assembly definition.");
             var actual = AssemblyReferenceResolver.ReadIdentity(reader);
-            var expected = new AssemblyReferenceDto(expectedIdentity.Name, expectedIdentity.Version, expectedIdentity.Culture,
+            var expected = new AssemblyReferenceEdge(expectedIdentity.Name, expectedIdentity.Version, expectedIdentity.Culture,
                 true, PublicKeyToken: expectedIdentity.PublicKeyToken);
             if (!AssemblyGacCandidateSource.ExactIdentityMatches(expected, actual))
                 throw new InvalidDataException("Source identity changed after export preflight.");
         }
-        if (!AssemblyFingerprintCalculator.Create(source).Sha256.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+        var sourceHash = AssemblyFingerprintCalculator.Create(source).Sha256;
+        if (!sourceHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Source content changed after export preflight.");
         foreach (var reference in references)
         {
@@ -154,5 +150,6 @@ internal static class AssemblyProjectExporter
                     .Equals(reference.ContentHash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"Dependency content changed after export preflight: {path}");
         }
+        return sourceHash;
     }
 }

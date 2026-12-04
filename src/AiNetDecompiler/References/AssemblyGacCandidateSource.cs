@@ -16,7 +16,7 @@ internal sealed class AssemblyGacCandidateSource
             [Path.Combine(windows, "Microsoft.NET", "assembly"), Path.Combine(windows, "assembly")]);
     }
 
-    internal IReadOnlyList<string> Find(AssemblyReferenceDto reference, string referringPath,
+    internal IReadOnlyList<string> Find(AssemblyReferenceEdge reference, string referringPath,
         ICollection<AssemblyDiagnostic> diagnostics)
     {
         if (reference.Name.IndexOfAny(['/', '\\', '*', '?']) >= 0) return [];
@@ -46,15 +46,15 @@ internal sealed class AssemblyGacCandidateSource
                         if (architecture is not null && architecture != referringArchitecture) continue;
                         matches.Add((path, architecture));
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or ArgumentException or InvalidOperationException)
+                    catch (Exception ex) when (FailurePolicy.IsExpected(ex))
                     {
-                        diagnostics.Add(new(DiagnosticCodes.GacCandidateFailed, $"GAC candidate could not be checked: {path}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
+                        diagnostics.Add(new(DiagnosticCodes.GacCandidateFailed, $"GAC candidate could not be checked: {path}: {ex.Message}"));
                     }
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or ArgumentException or InvalidOperationException)
+            catch (Exception ex) when (FailurePolicy.IsExpected(ex))
             {
-                diagnostics.Add(new(DiagnosticCodes.GacCandidateFailed, $"GAC candidates could not be checked: {nameDirectory}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
+                diagnostics.Add(new(DiagnosticCodes.GacCandidateFailed, $"GAC candidates could not be checked: {nameDirectory}: {ex.Message}"));
             }
         }
 
@@ -64,7 +64,7 @@ internal sealed class AssemblyGacCandidateSource
             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    internal static bool ExactIdentityMatches(AssemblyReferenceDto expected, AssemblyIdentityDto actual) =>
+    internal static bool ExactIdentityMatches(AssemblyReferenceEdge expected, AssemblyIdentity actual) =>
         AssemblyReferenceResolver.IdentityMatches(expected, actual)
         && string.Equals(expected.Version, actual.Version, StringComparison.Ordinal);
 

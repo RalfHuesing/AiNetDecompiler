@@ -29,13 +29,13 @@ internal sealed class AssemblyReferenceResolver
     private readonly AssemblyGacCandidateSource gac;
     private readonly AssemblyFrameworkCandidateSource framework;
     private readonly IReadOnlyList<string> trustedPaths;
-    private readonly Func<AssemblyReferenceDto, bool>? traverseReference;
+    private readonly Func<AssemblyReferenceEdge, bool>? traverseReference;
     private readonly int maxDepth;
     private readonly int maxNodes;
 
     internal AssemblyReferenceResolver(AssemblyGacCandidateSource? gac = null,
         IReadOnlyList<string>? trustedPaths = null,
-        Func<AssemblyReferenceDto, bool>? traverseReference = null,
+        Func<AssemblyReferenceEdge, bool>? traverseReference = null,
         int maxDepth = MaxReferenceDepth, int maxNodes = MaxReferenceNodes,
         AssemblyFrameworkCandidateSource? framework = null)
     {
@@ -47,7 +47,7 @@ internal sealed class AssemblyReferenceResolver
         this.maxNodes = maxNodes;
     }
 
-    internal AssemblyReferenceResolution Resolve(string assemblyPath)
+    internal AssemblyReferenceClosure Resolve(string assemblyPath)
     {
         var canonicalPath = AssemblyFingerprintCalculator.Canonicalize(assemblyPath);
         try
@@ -63,13 +63,13 @@ internal sealed class AssemblyReferenceResolver
             var graph = BuildReferenceGraph(canonicalPath, metadata, diagnostics);
             var loadablePaths = FindLoadablePaths(graph.Paths, diagnostics);
             var references = graph.References.Select(reference => NormalizeReference(reference, loadablePaths)).ToList();
-            return new AssemblyReferenceResolution(metadata.Identity, references, diagnostics,
+            return new AssemblyReferenceClosure(metadata.Identity, references, diagnostics,
                 !diagnostics.Any(diagnostic => diagnostic.Code is DiagnosticCodes.ReferenceBoundary
                     or DiagnosticCodes.GacCandidateFailed or DiagnosticCodes.FrameworkCandidateFailed)
                 && !references.Any(reference => reference.ResolutionState is "ambiguous" or "invalid")
                 && graph.Paths.All(loadablePaths.Contains));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (FailurePolicy.IsExpected(ex))
         {
             return FailedResolution(DiagnosticCodes.MetadataReadFailed, $"Assembly metadata could not be read: {ex.Message}");
         }
@@ -109,7 +109,7 @@ internal sealed class AssemblyReferenceResolver
     }
 
     private void VisitChild(
-        AssemblyReferenceDto candidate,
+        AssemblyReferenceEdge candidate,
         string resolvedPath,
         ReferenceNode parent,
         IReadOnlyList<string> trustedPaths,
@@ -118,7 +118,7 @@ internal sealed class AssemblyReferenceResolver
     {
         if (graph.Visited.Count >= maxNodes)
         {
-            diagnostics.Add(new(DiagnosticCodes.ReferenceBoundary, $"Reference resolution reached the limit of {maxNodes} assemblies.", AssemblyDiagnosticSeverity.Warning));
+            diagnostics.Add(new(DiagnosticCodes.ReferenceBoundary, $"Reference resolution reached the limit of {maxNodes} assemblies."));
             graph.ReplaceLast(candidate with { Resolved = false, ResolvedPath = null, ResolutionState = "node_limit" });
             return;
         }
@@ -141,9 +141,9 @@ internal sealed class AssemblyReferenceResolver
         VisitNode(resolvedPath, trustedPaths, graph, diagnostics);
     }
 
-    private AssemblyReferenceDto CreateCandidate(
+    private AssemblyReferenceEdge CreateCandidate(
         ReferenceNode node,
-        AssemblyReferenceDto reference,
+        AssemblyReferenceEdge reference,
         ReferencePathResolution resolution,
         ReferenceGraph graph,
         ICollection<AssemblyDiagnostic> diagnostics,
@@ -173,12 +173,12 @@ internal sealed class AssemblyReferenceResolver
             diagnostic = state == "depth_limit"
                 ? $"Reference '{reference.Name}' exceeds the maximum reference depth {maxDepth}."
                 : $"Cyclic reference detected: '{reference.Name}' references '{resolution.Path}'.";
-            diagnostics.Add(new(state == "cycle" ? DiagnosticCodes.ReferenceCycle : DiagnosticCodes.ReferenceBoundary, diagnostic, AssemblyDiagnosticSeverity.Warning));
+            diagnostics.Add(new(state == "cycle" ? DiagnosticCodes.ReferenceCycle : DiagnosticCodes.ReferenceBoundary, diagnostic));
         }
         if (resolution.Path is not null && contentHash is null)
         {
             diagnostic ??= fingerprintDiagnostic?.Message ?? $"Reference candidate could not be fingerprinted: {resolution.Path}.";
-            diagnostics.Add(new(DiagnosticCodes.FingerprintFailed, diagnostic, AssemblyDiagnosticSeverity.Warning));
+            diagnostics.Add(new(DiagnosticCodes.FingerprintFailed, diagnostic));
             state = "invalid";
         }
         return candidate with
@@ -200,8 +200,8 @@ internal sealed class AssemblyReferenceResolver
                         ? "depth_limit"
                         : "resolved";
 
-    private static AssemblyReferenceDto NormalizeReference(
-        AssemblyReferenceDto reference,
+    private static AssemblyReferenceEdge NormalizeReference(
+        AssemblyReferenceEdge reference,
         IReadOnlySet<string> successfulPaths) =>
         reference with
         {
@@ -212,7 +212,7 @@ internal sealed class AssemblyReferenceResolver
         };
 
     private ReferencePathResolution FindReferencePath(
-        AssemblyReferenceDto reference,
+        AssemblyReferenceEdge reference,
         string referringPath,
         IReadOnlyList<string> trustedPlatformAssemblies,
         ICollection<AssemblyDiagnostic> diagnostics,
@@ -246,7 +246,7 @@ internal sealed class AssemblyReferenceResolver
         if (gacCandidates.Count > 1)
         {
             var ambiguity = $"Multiple compatible GAC candidates for '{reference.Name}': {string.Join(", ", gacCandidates)}.";
-            diagnostics.Add(new(DiagnosticCodes.ReferenceAmbiguous, ambiguity, AssemblyDiagnosticSeverity.Warning));
+            diagnostics.Add(new(DiagnosticCodes.ReferenceAmbiguous, ambiguity));
             return new(null, "ambiguous", ambiguity);
         }
 
@@ -255,16 +255,14 @@ internal sealed class AssemblyReferenceResolver
             var diagnostic = $"No identity-matching candidate found for '{reference.Name}'. Expected: Version {reference.Version}, Culture {reference.Culture}; checked: {string.Join(", ", mismatches.Take(5))}.";
             diagnostics.Add(new(
                 DiagnosticCodes.ReferenceIdentityMismatch,
-                diagnostic,
-                AssemblyDiagnosticSeverity.Warning));
+                diagnostic));
             return new(null, "version_mismatch", diagnostic);
         }
 
         var missing = $"Dependency not resolvable: {reference.Name}, Version {reference.Version}, Culture {reference.Culture}.";
         diagnostics.Add(new(
             DiagnosticCodes.ReferenceUnresolved,
-            missing,
-            AssemblyDiagnosticSeverity.Warning));
+            missing));
         return new(null, "missing", missing);
     }
 
@@ -281,12 +279,11 @@ internal sealed class AssemblyReferenceResolver
             metadata = ReadMetadata(peReader.GetMetadataReader(), Path.GetFullPath(path));
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (FailurePolicy.IsExpected(ex))
         {
             diagnostics.Add(new(
                 DiagnosticCodes.ReferenceCandidateInvalid,
-                $"Reference candidate could not be statically checked: {path}: {ex.Message}",
-                AssemblyDiagnosticSeverity.Warning));
+                $"Reference candidate could not be statically checked: {path}: {ex.Message}"));
             metadata = null;
             return false;
         }
@@ -307,12 +304,11 @@ internal sealed class AssemblyReferenceResolver
                     .Select(Path.GetFullPath)
                     .OrderBy(path => path, StringComparer.OrdinalIgnoreCase));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            catch (Exception ex) when (FailurePolicy.IsExpected(ex))
             {
                 diagnostics.Add(new(
                     DiagnosticCodes.ReferenceEnumerationFailed,
-                    $"Local references could not be enumerated: {directory}: {ex.Message}",
-                    AssemblyDiagnosticSeverity.Warning));
+                    $"Local references could not be enumerated: {directory}: {ex.Message}"));
             }
         }
 
@@ -336,9 +332,9 @@ internal sealed class AssemblyReferenceResolver
                 _ = MetadataReference.CreateFromFile(path);
                 loadablePaths.Add(path);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or ArgumentException or InvalidOperationException)
+            catch (Exception ex) when (FailurePolicy.IsExpected(ex))
             {
-                diagnostics.Add(new(DiagnosticCodes.ReferenceInvalid, $"Reference could not be loaded: {path}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
+                diagnostics.Add(new(DiagnosticCodes.ReferenceInvalid, $"Reference could not be loaded: {path}: {ex.Message}"));
             }
         }
 
@@ -347,7 +343,7 @@ internal sealed class AssemblyReferenceResolver
 
     private static bool TryReadIdentity(
         string path,
-        [NotNullWhen(true)] out AssemblyIdentityDto? identity,
+        [NotNullWhen(true)] out AssemblyIdentity? identity,
         ICollection<AssemblyDiagnostic> diagnostics)
     {
         try
@@ -358,9 +354,9 @@ internal sealed class AssemblyReferenceResolver
             identity = ReadIdentity(peReader.GetMetadataReader());
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (FailurePolicy.IsExpected(ex))
         {
-            diagnostics.Add(new(DiagnosticCodes.ReferenceCandidateInvalid, $"Reference candidate could not be statically checked: {path}: {ex.Message}", AssemblyDiagnosticSeverity.Warning));
+            diagnostics.Add(new(DiagnosticCodes.ReferenceCandidateInvalid, $"Reference candidate could not be statically checked: {path}: {ex.Message}"));
             identity = null;
             return false;
         }
@@ -371,7 +367,7 @@ internal sealed class AssemblyReferenceResolver
         var identity = ReadIdentity(reader);
         var references = reader.AssemblyReferences
             .Select(handle => reader.GetAssemblyReference(handle))
-            .Select(reference => new AssemblyReferenceDto(
+            .Select(reference => new AssemblyReferenceEdge(
                 reader.GetString(reference.Name),
                 reference.Version.ToString(),
                 NormalizeCulture(reference.Culture.IsNil ? "neutral" : reader.GetString(reference.Culture)),
@@ -409,10 +405,10 @@ internal sealed class AssemblyReferenceResolver
         return null;
     }
 
-    internal static AssemblyIdentityDto ReadIdentity(MetadataReader reader)
+    internal static AssemblyIdentity ReadIdentity(MetadataReader reader)
     {
         var definition = reader.GetAssemblyDefinition();
-        return new AssemblyIdentityDto(
+        return new AssemblyIdentity(
             reader.GetString(definition.Name),
             definition.Version.ToString(),
             NormalizeCulture(definition.Culture.IsNil ? "neutral" : reader.GetString(definition.Culture)),
@@ -435,7 +431,7 @@ internal sealed class AssemblyReferenceResolver
         return Convert.ToHexString(token);
     }
 
-    internal static bool IdentityMatches(AssemblyReferenceDto expected, AssemblyIdentityDto actual) =>
+    internal static bool IdentityMatches(AssemblyReferenceEdge expected, AssemblyIdentity actual) =>
         string.Equals(expected.Name, actual.Name, StringComparison.OrdinalIgnoreCase)
         && (IsVersionTolerantFrameworkAssembly(expected.Name)
             || string.Equals(expected.Version, actual.Version, StringComparison.Ordinal))
@@ -452,10 +448,10 @@ internal sealed class AssemblyReferenceResolver
             ? "neutral"
             : culture.Trim().ToLowerInvariant();
 
-    private static AssemblyReferenceResolution FailedResolution(string code, string message)
+    private static AssemblyReferenceClosure FailedResolution(string code, string message)
     {
         message = $"{message} Note: a managed .NET .dll or .exe with IL is required.";
-        return new AssemblyReferenceResolution(null, [], [new AssemblyDiagnostic(code, message, AssemblyDiagnosticSeverity.Error)], false);
+        return new AssemblyReferenceClosure(null, [], [new AssemblyDiagnostic(code, message, IsError: true)], false);
     }
 
     private static IReadOnlyList<string> GetTrustedPlatformAssemblyPaths() =>
@@ -463,7 +459,7 @@ internal sealed class AssemblyReferenceResolver
             ? paths.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             : [];
 
-    private sealed record AssemblyMetadata(AssemblyIdentityDto Identity, IReadOnlyList<AssemblyReferenceDto> References,
+    private sealed record AssemblyMetadata(AssemblyIdentity Identity, IReadOnlyList<AssemblyReferenceEdge> References,
         string? TargetFramework)
     {
         internal bool UsesLegacyFramework => TargetFramework is not null
@@ -494,7 +490,7 @@ internal sealed class AssemblyReferenceResolver
             };
         }
 
-        internal List<AssemblyReferenceDto> References { get; } = [];
+        internal List<AssemblyReferenceEdge> References { get; } = [];
         internal List<string> Paths { get; }
         internal HashSet<string> Visited { get; }
         internal Dictionary<string, ReferenceNode> Nodes { get; }
@@ -504,7 +500,7 @@ internal sealed class AssemblyReferenceResolver
             if (Visited.Add(path)) Paths.Add(path);
         }
 
-        internal bool TryAdd(AssemblyReferenceDto candidate)
+        internal bool TryAdd(AssemblyReferenceEdge candidate)
         {
             var key = string.Join("|", candidate.SourceAssemblyPath, candidate.Name, candidate.Version,
                 candidate.Culture, candidate.ResolvedPath ?? candidate.ResolutionState);
@@ -513,7 +509,7 @@ internal sealed class AssemblyReferenceResolver
             return true;
         }
 
-        internal void ReplaceLast(AssemblyReferenceDto candidate) => References[^1] = candidate;
+        internal void ReplaceLast(AssemblyReferenceEdge candidate) => References[^1] = candidate;
     }
 
     private sealed record ReferencePathResolution(

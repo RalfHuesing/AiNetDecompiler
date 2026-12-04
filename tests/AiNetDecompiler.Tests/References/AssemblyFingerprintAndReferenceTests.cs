@@ -49,7 +49,7 @@ public sealed class AssemblyFingerprintAndReferenceTests
 
         Assert.False(result);
         Assert.Null(fingerprint);
-        Assert.Equal(AssemblyDiagnosticSeverity.Error, diagnostic?.Severity);
+        Assert.True(diagnostic?.IsError);
         Assert.Equal(DiagnosticCodes.FingerprintFailed, diagnostic?.Code);
     }
 
@@ -63,7 +63,7 @@ public sealed class AssemblyFingerprintAndReferenceTests
 
         Assert.False(result);
         Assert.Null(fingerprint);
-        Assert.Equal(AssemblyDiagnosticSeverity.Error, diagnostic?.Severity);
+        Assert.True(diagnostic?.IsError);
         Assert.Equal(DiagnosticCodes.AssemblyPathMissing, diagnostic?.Code);
     }
 
@@ -127,11 +127,11 @@ public sealed class AssemblyFingerprintAndReferenceTests
     [Fact]
     public void IdentityMatches_RejectsDifferentPublicKeyToken()
     {
-        var expected = new AssemblyReferenceDto("SignedDependency", "1.2.3.4", "neutral", true)
+        var expected = new AssemblyReferenceEdge("SignedDependency", "1.2.3.4", "neutral", true)
         {
             PublicKeyToken = "0011223344556677",
         };
-        var actual = new AssemblyIdentityDto("SignedDependency", "1.2.3.4", "neutral", "8899AABBCCDDEEFF");
+        var actual = new AssemblyIdentity("SignedDependency", "1.2.3.4", "neutral", "8899AABBCCDDEEFF");
 
         Assert.False(AssemblyReferenceResolver.IdentityMatches(expected, actual));
     }
@@ -139,11 +139,11 @@ public sealed class AssemblyFingerprintAndReferenceTests
     [Fact]
     public void IdentityMatches_AcceptsEqualIdentityIgnoringCaseOfNameAndToken()
     {
-        var expected = new AssemblyReferenceDto("SignedDependency", "1.2.3.4", "neutral", true)
+        var expected = new AssemblyReferenceEdge("SignedDependency", "1.2.3.4", "neutral", true)
         {
             PublicKeyToken = "00aabbccddeeff11",
         };
-        var actual = new AssemblyIdentityDto("signeddependency", "1.2.3.4", "neutral", "00AABBCCDDEEFF11");
+        var actual = new AssemblyIdentity("signeddependency", "1.2.3.4", "neutral", "00AABBCCDDEEFF11");
 
         Assert.True(AssemblyReferenceResolver.IdentityMatches(expected, actual));
     }
@@ -175,7 +175,7 @@ public sealed class AssemblyFingerprintAndReferenceTests
 
         Assert.False(result.IsComplete);
         Assert.Null(result.Identity);
-        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Severity == AssemblyDiagnosticSeverity.Error);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.IsError);
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public sealed class AssemblyFingerprintAndReferenceTests
 
         Assert.False(result.IsComplete);
         var diagnostic = Assert.Single(result.Diagnostics);
-        Assert.Equal(AssemblyDiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.True(diagnostic.IsError);
         Assert.Contains("managed .NET .dll or .exe", diagnostic.Message, StringComparison.Ordinal);
     }
 }

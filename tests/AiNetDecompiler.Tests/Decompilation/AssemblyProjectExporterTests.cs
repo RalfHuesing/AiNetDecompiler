@@ -49,6 +49,8 @@ public sealed class AssemblyProjectExporterTests
             AssemblyFingerprintCalculator.Create(sourcePath).Sha256, closure.References);
 
         Assert.True(result.IsComplete, string.Join(Environment.NewLine, result.Diagnostics));
+        Assert.Equal(AssemblyFingerprintCalculator.Create(sourcePath).Sha256, result.ContentHash);
+        Assert.Matches("^[0-9A-F]{64}$", result.ContentHash);
         var generated = Assert.Single(result.SourceRelativePaths.Where(path => Path.GetFileName(path) == "ValueProbe.cs"));
         var tree = CSharpSyntaxTree.ParseText(await File.ReadAllTextAsync(Path.Combine(stage, generated)));
         Assert.DoesNotContain(tree.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
@@ -68,8 +70,8 @@ public sealed class AssemblyProjectExporterTests
         File.WriteAllText(emptyPath, string.Empty);
         var decompilation = new DecompilationResult(
             [brokenPath, emptyPath],
-            [new("syntax-diagnostic", "Broken.cs contains CS1525.", AssemblyDiagnosticSeverity.Warning),
-                new("empty-diagnostic", "Empty.cs is empty.", AssemblyDiagnosticSeverity.Warning)],
+            [new("syntax-diagnostic", "Broken.cs contains CS1525."),
+                new("empty-diagnostic", "Empty.cs is empty.")],
             false,
             projectPath);
 
@@ -176,10 +178,10 @@ public sealed class AssemblyProjectExporterTests
         DirectoryJunction.Create(link, outside);
         try
         {
-            var exception = Assert.Throws<InvalidDataException>(() =>
+            var exception = Assert.Throws<InvalidOperationException>(() =>
                 AssemblyProjectExporter.ValidateArtifacts(stage, "Root.csproj", ["redirect/Outside.cs"]));
 
-            Assert.Contains("reparse-point", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("Reparse point", exception.Message, StringComparison.Ordinal);
             Assert.Equal("public class Outside { }", File.ReadAllText(Path.Combine(outside, "Outside.cs")));
         }
         finally { Directory.Delete(link); }
@@ -223,6 +225,48 @@ public sealed class AssemblyProjectExporterTests
         Assert.Contains("content changed", diagnostic.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("timeout", DiagnosticCodes.DecompilationTimedOut, "configured timeout")]
+    [InlineData("project-missing", DiagnosticCodes.DecompilationProjectMissing, "no .csproj")]
+    [InlineData("failure", DiagnosticCodes.DecompilationFailed, "Unsupported decompiler construct")]
+    [InlineData("native", DiagnosticCodes.DecompilationFailed, "managed .NET .dll or .exe")]
+    public async Task ExportAsync_FailureCarriesTheDecompilerCauseNotOnlyTheGenericValidationMessage(
+        string cause, string expectedCode, string expectedMessage)
+    {
+        using var temp = TestTempDirectory.Create("export-decompiler-cause-");
+        var sourcePath = AssemblyTestHelper.EmitAssembly(temp, "CauseProbe", "public class Probe { }");
+        var closure = ExportReferenceResolver.Resolve(sourcePath, _ => false);
+        var decompiler = new AssemblyDecompiler(
+            new StubProjectDecompiler((_, token) => FailDecompiler(cause, token)), TimeSpan.FromMilliseconds(50));
+
+        var result = await AssemblyProjectExporter.ExportAsync(sourcePath, temp.CreateSubdirectory("stage"), closure.Identity
+            ?? throw new InvalidOperationException("Probe identity missing."),
+            AssemblyFingerprintCalculator.Create(sourcePath).Sha256, closure.References, decompiler: decompiler);
+
+        Assert.False(result.IsComplete);
+        Assert.Null(result.ProjectRelativePath);
+        Assert.Empty(result.SourceRelativePaths);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == expectedCode && diagnostic.IsError
+            && diagnostic.Message.Contains(expectedMessage, StringComparison.Ordinal));
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == DiagnosticCodes.ExportValidationFailed
+            && diagnostic.Message == AssemblyProjectExporter.NoUsableOutputMessage);
+    }
+
+    private static void FailDecompiler(string cause, CancellationToken token)
+    {
+        switch (cause)
+        {
+            case "timeout":
+                token.WaitHandle.WaitOne();
+                token.ThrowIfCancellationRequested();
+                break;
+            case "failure":
+                throw new NotSupportedException("Unsupported decompiler construct.");
+            case "native":
+                throw new BadImageFormatException("Not a managed image.");
+        }
+    }
+
     [Fact]
     public void DecompilerResolver_UsesProvenFilePathRatherThanFilenameSearch()
     {
@@ -230,7 +274,7 @@ public sealed class AssemblyProjectExporterTests
         var dependency = EmitDependency(temp.GetPath("unusual-file-name.dll"));
         var fallback = new UniversalAssemblyResolver(temp.GetPath("Root.dll"), false, ".NETCoreApp,Version=v10.0");
         using var resolver = new ProvenAssemblyDecompilerResolver(fallback,
-            [new AssemblyReferenceDto("Dependency", "1.0.0.0", "neutral", true, dependency)]);
+            [new AssemblyReferenceEdge("Dependency", "1.0.0.0", "neutral", true, dependency)]);
         Assert.Equal(dependency, resolver.Resolve(AssemblyNameReference.Parse("Dependency, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"))!.FileName);
         Assert.Null(resolver.Resolve(AssemblyNameReference.Parse("Dependency, Version=2.0.0.0, Culture=neutral, PublicKeyToken=null")));
     }

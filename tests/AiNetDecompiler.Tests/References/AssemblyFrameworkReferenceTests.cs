@@ -91,7 +91,7 @@ public sealed class AssemblyFrameworkReferenceTests
         var root = EmitProbe(temp, "Root", machine: Machine.Amd64);
         EmitProbe(frameworkTemp, "System.Probe", machine: machine, requires32Bit: requires32Bit);
         var diagnostics = new List<AssemblyDiagnostic>();
-        var reference = new AssemblyReferenceDto("System.Probe", version, culture, false, PublicKeyToken: token);
+        var reference = new AssemblyReferenceEdge("System.Probe", version, culture, false, PublicKeyToken: token);
 
         var match = new AssemblyFrameworkCandidateSource([frameworkTemp.DirectoryPath]).Find(reference, root, diagnostics);
 

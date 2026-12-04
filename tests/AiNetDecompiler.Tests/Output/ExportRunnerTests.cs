@@ -3,6 +3,7 @@ using AiNetDecompiler.Decompilation;
 using AiNetDecompiler.Output;
 using AiNetDecompiler.Planning;
 using AiNetDecompiler.References;
+using AiNetDecompiler.Tests.Decompilation;
 
 namespace AiNetDecompiler.Tests.Output;
 
@@ -207,12 +208,12 @@ public sealed class ExportRunnerTests
         using var temp = TestTempDirectory.Create("export-incomplete-closure-");
         var dependency = AssemblyTestHelper.EmitAssembly(temp, "ProvenDependency", "public class Dependency { }");
         var root = AssemblyTestHelper.EmitAssembly(temp, "PartialRoot", "public class Root { }");
-        ExportReferenceClosure Resolve(string path, Func<AssemblyReferenceDto, bool> _)
+        AssemblyReferenceClosure Resolve(string path, Func<AssemblyReferenceEdge, bool> _)
         {
             var identity = System.Reflection.AssemblyName.GetAssemblyName(path);
             if (path == root)
             {
-                var edge = new AssemblyReferenceDto("ProvenDependency", "1.0.0.0", "neutral", true, dependency,
+                var edge = new AssemblyReferenceEdge("ProvenDependency", "1.0.0.0", "neutral", true, dependency,
                     ResolutionProvenance: "adjacent");
                 return new(new(identity.Name!, identity.Version!.ToString(), "neutral", ""), [edge],
                     [new("reference-limit", "Reference traversal stopped at its configured limit.", true)], false);
@@ -251,11 +252,11 @@ public sealed class ExportRunnerTests
         var first = AssemblyTestHelper.EmitAssembly(temp, "FirstRoot", "public class First { }");
         var second = AssemblyTestHelper.EmitAssembly(temp, "SecondRoot", "public class Second { }");
         var shared = AssemblyTestHelper.EmitAssembly(temp, "SharedVendor", "public class Shared { }");
-        ExportReferenceClosure Resolve(string path, Func<AssemblyReferenceDto, bool> _)
+        AssemblyReferenceClosure Resolve(string path, Func<AssemblyReferenceEdge, bool> _)
         {
             var identity = System.Reflection.AssemblyName.GetAssemblyName(path);
             var references = path == first || path == second
-                ? new[] { new AssemblyReferenceDto("SharedVendor", "1.0.0.0", "neutral", true, shared, ResolutionProvenance: "adjacent") }
+                ? new[] { new AssemblyReferenceEdge("SharedVendor", "1.0.0.0", "neutral", true, shared, ResolutionProvenance: "adjacent") }
                 : [];
             return new(new(identity.Name!, identity.Version!.ToString(), "neutral", ""), references, [], true);
         }
@@ -291,11 +292,11 @@ public sealed class ExportRunnerTests
         var selected = new List<string> { root };
         for (var index = 0; index < 63; index++)
             selected.Add(AssemblyTestHelper.EmitAssembly(temp, $"Vendor.Core.Beta.Item{index:000}", "public class Sibling { }"));
-        ExportReferenceClosure Resolve(string path, Func<AssemblyReferenceDto, bool> _)
+        AssemblyReferenceClosure Resolve(string path, Func<AssemblyReferenceEdge, bool> _)
         {
             var identity = System.Reflection.AssemblyName.GetAssemblyName(path);
             var references = path == root
-                ? new[] { new AssemblyReferenceDto("Vendor.Core.Alpha.Dependency", "1.0.0.0", "neutral", true,
+                ? new[] { new AssemblyReferenceEdge("Vendor.Core.Alpha.Dependency", "1.0.0.0", "neutral", true,
                     dependency, ResolutionProvenance: "adjacent") }
                 : [];
             return new(new(identity.Name!, identity.Version!.ToString(), "neutral", ""), references, [], true);
@@ -339,8 +340,8 @@ public sealed class ExportRunnerTests
         using var errors = new StringWriter();
         var diagnostics = new[]
         {
-            new ExportReferenceDiagnostic("syntax-warning", "Broken.cs contains CS1525.", true),
-            new ExportReferenceDiagnostic("empty-source-warning", "Empty.cs is empty.", false),
+            new AssemblyDiagnostic("syntax-warning", "Broken.cs contains CS1525.", true),
+            new AssemblyDiagnostic("empty-source-warning", "Empty.cs is empty.", false),
         };
 
         var exitCode = await ExportRunner.RunAsync(plan, output, errors, export: async (item, stage, _) =>
@@ -396,7 +397,7 @@ public sealed class ExportRunnerTests
     {
         using var temp = TestTempDirectory.Create("export-empty-details-");
         var source = AssemblyTestHelper.EmitAssembly(temp, "Root", "public class Root { }");
-        ExportReferenceClosure Resolve(string _, Func<AssemblyReferenceDto, bool> __)
+        AssemblyReferenceClosure Resolve(string _, Func<AssemblyReferenceEdge, bool> __)
             => new(new("Root", "1.0.0.0", "neutral", ""), [], [], true);
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]), Resolve);
         using var output = new StringWriter();
@@ -456,13 +457,9 @@ public sealed class ExportRunnerTests
         var installed = Path.Combine(gac, "GAC_MSIL", "VendorGac", "v4.0_0.0.0.0__", "VendorGac.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(installed)!);
         File.Copy(dependency, installed);
-        ExportReferenceClosure Resolve(string path, Func<AssemblyReferenceDto, bool> traverse)
-        {
-            var result = new AssemblyReferenceResolver(new AssemblyGacCandidateSource([gac]),
+        AssemblyReferenceClosure Resolve(string path, Func<AssemblyReferenceEdge, bool> traverse) =>
+            new AssemblyReferenceResolver(new AssemblyGacCandidateSource([gac]),
                 traverseReference: traverse, maxDepth: 128, maxNodes: 4096).Resolve(path);
-            return new(result.Identity, result.References, result.Diagnostics.Select(item =>
-                new ExportReferenceDiagnostic(item.Code, item.Message, item.Severity == AssemblyDiagnosticSeverity.Error)).ToArray(), result.IsComplete);
-        }
         var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [root]), Resolve);
         var rootHash = await File.ReadAllBytesAsync(root);
         var dependencyHash = await File.ReadAllBytesAsync(installed);
@@ -634,6 +631,52 @@ public sealed class ExportRunnerTests
         using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(expectedChild, "export-manifest.json")));
         Assert.Equal(Path.Combine("Vendor", "Vendor.Library.Core.dll"), manifest.RootElement.GetProperty("childRelativePath").GetString());
     }
+    [Theory]
+    [InlineData("timeout", "configured timeout")]
+    [InlineData("native", "managed .NET .dll or .exe")]
+    public async Task Runner_FailedDecompilationReportsItsCauseInLogAndErrors(string cause, string expectedMessage)
+    {
+        using var temp = TestTempDirectory.Create("export-decompiler-cause-");
+        var source = AssemblyTestHelper.EmitAssembly(temp, "Cause", "public class Cause { }");
+        var plan = ExportPlanner.Create(new(temp.GetPath("dump"), [source]));
+        var decompiler = new AssemblyDecompiler(new StubProjectDecompiler((_, token) =>
+        {
+            if (cause != "timeout") throw new BadImageFormatException("Not a managed image.");
+            token.WaitHandle.WaitOne();
+            token.ThrowIfCancellationRequested();
+        }), TimeSpan.FromMilliseconds(50));
+
+        var result = await RunAsync(plan, expectedExitCode: 1, export: (item, stage, token) =>
+            AssemblyProjectExporter.ExportAsync(item.SourcePath, stage, item.Identity, item.ContentHash,
+                item.DecompilationReferences, token, decompiler));
+
+        Assert.Contains(expectedMessage, result.Errors, StringComparison.Ordinal);
+        Assert.Contains(expectedMessage, result.Log, StringComparison.Ordinal);
+        Assert.Contains("RUN FAILED", result.Log, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(plan.Assemblies[0].ChildPath));
+    }
+
+    private sealed record RunResult(int ExitCode, string Output, string Errors, string Log)
+    {
+        internal string Describe() => $"stdout:{Environment.NewLine}{Output}{Environment.NewLine}"
+            + $"stderr:{Environment.NewLine}{Errors}{Environment.NewLine}last-run.log:{Environment.NewLine}{Log}";
+    }
+
+    /// <summary>Runs the export and fails with stdout, stderr and the run log when the exit code differs.</summary>
+    private static async Task<RunResult> RunAsync(ExportPlan plan, int expectedExitCode,
+        Func<PlannedAssembly, string, CancellationToken, Task<AssemblyProjectExportResult>>? export = null,
+        CancellationToken cancellationToken = default, int? maxDegreeOfParallelism = null)
+    {
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+        var exitCode = await ExportRunner.RunAsync(plan, output, errors, cancellationToken, export, maxDegreeOfParallelism);
+        var logPath = Path.Combine(plan.OutputDirectory, DumpOwnership.RunLogName);
+        var result = new RunResult(exitCode, output.ToString(), errors.ToString(),
+            File.Exists(logPath) ? await File.ReadAllTextAsync(logPath, CancellationToken.None) : "<no last-run.log>");
+        Assert.True(exitCode == expectedExitCode, $"Expected exit code {expectedExitCode}, got {exitCode}.{Environment.NewLine}{result.Describe()}");
+        return result;
+    }
+
     private static JsonDocument ReadDetail(string child, JsonDocument manifest, string pathProperty)
     {
         var relativePath = manifest.RootElement.GetProperty(pathProperty).GetString()!;

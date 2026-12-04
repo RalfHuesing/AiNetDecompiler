@@ -6,7 +6,7 @@ namespace AiNetDecompiler.Decompilation;
 
 /// <summary>Resolves references only to the files proven by the reference closure; never searches by filename.</summary>
 internal sealed class ProvenAssemblyDecompilerResolver(
-    IAssemblyResolver fallback, IReadOnlyList<AssemblyReferenceDto> references) : IAssemblyResolver, IDisposable
+    IAssemblyResolver fallback, IReadOnlyList<AssemblyReferenceEdge> references) : IAssemblyResolver, IDisposable
 {
     private readonly Dictionary<string, PEFile> files = new(StringComparer.OrdinalIgnoreCase);
 

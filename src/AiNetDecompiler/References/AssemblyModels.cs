@@ -1,12 +1,12 @@
 namespace AiNetDecompiler.References;
 
-internal sealed record AssemblyIdentityDto(
+internal sealed record AssemblyIdentity(
     string Name,
     string Version,
     string Culture,
     string PublicKeyToken);
 
-internal sealed record AssemblyReferenceDto(
+internal sealed record AssemblyReferenceEdge(
     string Name,
     string Version,
     string Culture,
@@ -20,21 +20,13 @@ internal sealed record AssemblyReferenceDto(
     string? SourceAssemblyPath = null,
     string? ResolutionProvenance = null);
 
-internal enum AssemblyDiagnosticSeverity
-{
-    Warning,
-    Error,
-}
-
-internal sealed record AssemblyDiagnostic(
-    string Code,
-    string Message,
-    AssemblyDiagnosticSeverity Severity = AssemblyDiagnosticSeverity.Warning);
+/// <summary>Serialized into diagnostics.json as code, message and isError.</summary>
+internal sealed record AssemblyDiagnostic(string Code, string Message, bool IsError = false);
 
 internal sealed record AssemblyFingerprint(string Sha256);
 
-internal sealed record AssemblyReferenceResolution(
-    AssemblyIdentityDto? Identity,
-    IReadOnlyList<AssemblyReferenceDto> References,
+internal sealed record AssemblyReferenceClosure(
+    AssemblyIdentity? Identity,
+    IReadOnlyList<AssemblyReferenceEdge> References,
     IReadOnlyList<AssemblyDiagnostic> Diagnostics,
     bool IsComplete = true);

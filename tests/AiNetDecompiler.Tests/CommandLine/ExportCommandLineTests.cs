@@ -24,37 +24,58 @@ public sealed class ExportCommandLineTests
     [InlineData("--output", "dump", "--source", "input", "--exclude", "")]
     [InlineData("--output", "dump", "--source", "input", "extra")]
     [InlineData("--output", "dump", "--source", " ")]
-    public void TryParse_RejectsInvalidArguments(params string[] args)
+    public async Task InvokeAsync_RejectsInvalidArgumentsWithUsageErrorWithoutRunningExport(params string[] args)
     {
-        Assert.False(ExportCommandLine.TryParse(args, out var parsed, out var error));
-        Assert.Null(parsed);
-        Assert.NotNull(error);
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+        var called = false;
+
+        var exitCode = await ExportCommandLine.InvokeAsync(args, _ => { called = true; return Task.FromResult(0); }, output, errors);
+
+        Assert.Equal(2, exitCode);
+        Assert.False(called);
+        Assert.NotEmpty(errors.ToString());
     }
 
     [Fact]
-    public void TryParse_PreservesNamedOptionsRegardlessOfOrder()
+    public async Task InvokeAsync_PassesNamedOptionsRegardlessOfOrder()
     {
-        Assert.True(ExportCommandLine.TryParse([
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+        ExportArguments? parsed = null;
+
+        var exitCode = await ExportCommandLine.InvokeAsync([
             "--exclude", "DevExpress*.dll", "--source", @"C:\VendorA", "--include", "Product?.dll",
             "--output", "dump", "--source", @"C:\VendorB\Product.exe", "--include", "Own*.dll",
-            "--exclude", "Other*.dll", "--dependencies", "none", "--dry-run"], out var parsed, out var error));
-        Assert.Null(error);
-        Assert.Equal("dump", parsed!.OutputDirectory);
-        Assert.Equal([@"C:\VendorA", @"C:\VendorB\Product.exe"], parsed.Sources);
-        Assert.Equal(["Product?.dll", "Own*.dll"], parsed.Includes);
-        Assert.Equal(["DevExpress*.dll", "Other*.dll"], parsed.Excludes);
-        Assert.Equal(ExportDependencyMode.None, parsed.Dependencies);
-        Assert.True(parsed.DryRun);
+            "--exclude", "Other*.dll", "--dependencies", "none", "--dry-run"],
+            arguments => { parsed = arguments; return Task.FromResult(0); }, output, errors);
+
+        Assert.Equal(0, exitCode);
+        Assert.Empty(errors.ToString());
+        var arguments = Assert.IsType<ExportArguments>(parsed);
+        Assert.Equal("dump", arguments.OutputDirectory);
+        Assert.Equal([@"C:\VendorA", @"C:\VendorB\Product.exe"], arguments.Sources);
+        Assert.Equal(["Product?.dll", "Own*.dll"], arguments.Includes);
+        Assert.Equal(["DevExpress*.dll", "Other*.dll"], arguments.Excludes);
+        Assert.Equal(ExportDependencyMode.None, arguments.Dependencies);
+        Assert.True(arguments.DryRun);
     }
 
     [Fact]
-    public void TryParse_DefaultsToAllDependenciesAndNoFilters()
+    public async Task InvokeAsync_DefaultsToAllDependenciesAndNoFilters()
     {
-        Assert.True(ExportCommandLine.TryParse(["--output", "dump", "--source", "input"], out var parsed, out _));
-        Assert.Equal(ExportDependencyMode.All, parsed!.Dependencies);
-        Assert.Empty(parsed.Includes);
-        Assert.Empty(parsed.Excludes);
-        Assert.False(parsed.DryRun);
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+        ExportArguments? parsed = null;
+
+        await ExportCommandLine.InvokeAsync(["--output", "dump", "--source", "input"],
+            arguments => { parsed = arguments; return Task.FromResult(0); }, output, errors);
+
+        var arguments = Assert.IsType<ExportArguments>(parsed);
+        Assert.Equal(ExportDependencyMode.All, arguments.Dependencies);
+        Assert.Empty(arguments.Includes);
+        Assert.Empty(arguments.Excludes);
+        Assert.False(arguments.DryRun);
     }
 
     [Theory]
@@ -76,14 +97,6 @@ public sealed class ExportCommandLineTests
         Assert.Empty(errors.ToString());
     }
 
-    [Fact]
-    public void TryParse_HelpDoesNotProduceExportArguments()
-    {
-        Assert.False(ExportCommandLine.TryParse(["--help"], out var parsed, out var error));
-        Assert.Null(parsed);
-        Assert.NotNull(error);
-    }
-
     [Theory]
     [InlineData("topics", "Embedded documentation topics:")]
     [InlineData("guide", "# AiNetDecompiler CLI")]
@@ -100,16 +113,6 @@ public sealed class ExportCommandLineTests
         Assert.Empty(errors.ToString());
         Assert.Contains("saving it to a file", output.ToString());
         if (topic == "guide") Assert.Contains("The output directory is **disposable**", output.ToString());
-    }
-
-    [Theory]
-    [InlineData("--doc", "guide")]
-    [InlineData("--doc", "topics", "--output", "dump", "--source", "input")]
-    public void TryParse_DocumentationDoesNotProduceExportArguments(params string[] args)
-    {
-        Assert.False(ExportCommandLine.TryParse(args, out var parsed, out var error));
-        Assert.Null(parsed);
-        Assert.NotNull(error);
     }
 
     [Theory]
@@ -144,18 +147,6 @@ public sealed class ExportCommandLineTests
         Assert.False(called);
         Assert.Empty(output.ToString());
         Assert.Contains("--doc cannot be combined with export options", errors.ToString());
-    }
-
-    [Fact]
-    public async Task InvokeAsync_InvalidArgumentsReturnUsageErrorWithoutRunningExport()
-    {
-        using var output = new StringWriter();
-        using var errors = new StringWriter();
-        var called = false;
-        var exitCode = await ExportCommandLine.InvokeAsync([], _ => { called = true; return Task.FromResult(0); }, output, errors);
-        Assert.Equal(2, exitCode);
-        Assert.False(called);
-        Assert.NotEmpty(errors.ToString());
     }
 
     [Fact]

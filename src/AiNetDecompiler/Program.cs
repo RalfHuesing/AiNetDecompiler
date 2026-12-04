@@ -1,4 +1,5 @@
 using AiNetDecompiler.CommandLine;
+using AiNetDecompiler.Diagnostics;
 using AiNetDecompiler.Output;
 using AiNetDecompiler.Planning;
 
@@ -16,8 +17,7 @@ internal static class Program
             plan = ExportPlanner.Create(parsed);
             new DumpOwnership(plan.OutputDirectory).ValidateRoot();
         }
-        catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException
-                                         or BadImageFormatException or InvalidOperationException)
+        catch (Exception exception) when (FailurePolicy.IsExpected(exception))
         {
             Console.Error.WriteLine($"Export preflight failed: {exception.Message}");
             return 2;
@@ -52,7 +52,7 @@ internal static class Program
         ConsoleCancelEventHandler handler = (_, eventArgs) => { eventArgs.Cancel = true; cancellation.Cancel(); };
         Console.CancelKeyPress += handler;
         try { return await ExportRunner.RunAsync(plan, Console.Out, Console.Error, cancellation.Token).ConfigureAwait(false); }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        catch (Exception exception) when (FailurePolicy.IsExpected(exception))
         {
             var message = $"Export failed: {exception.Message}";
             Console.Error.WriteLine(message);

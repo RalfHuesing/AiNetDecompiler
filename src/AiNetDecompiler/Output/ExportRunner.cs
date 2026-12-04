@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using AiNetDecompiler.Decompilation;
+using AiNetDecompiler.Diagnostics;
 using AiNetDecompiler.FileSystem;
 using AiNetDecompiler.Planning;
 using AiNetDecompiler.References;
@@ -138,7 +139,7 @@ internal static class ExportRunner
                     await run.Reporter.WriteErrorAsync($"FAILURE {label}: {ShortMessage(message)}").ConfigureAwait(false);
                     throw;
                 }
-                catch (Exception exception) when (AssemblyProjectExporter.IsRecoverableFailure(exception))
+                catch (Exception exception) when (FailurePolicy.IsRecoverable(exception))
                 {
                     var cleanup = stage is null ? null : TryDeleteStaging(staging, stage);
                     var message = cleanup is null ? exception.Message : $"{exception.Message}; {cleanup}";
@@ -151,7 +152,7 @@ internal static class ExportRunner
         {
             interrupted = true;
         }
-        catch (Exception exception) when (AssemblyProjectExporter.IsRecoverableFailure(exception))
+        catch (Exception exception) when (FailurePolicy.IsRecoverable(exception))
         {
             runFailure = exception.Message;
             await run.Reporter.WriteErrorAsync($"RUN ERROR: {ShortMessage(exception.Message)}").ConfigureAwait(false);
@@ -173,7 +174,7 @@ internal static class ExportRunner
                 await run.Reporter.WriteOutputAsync($"PUBLISHED [{index + 1}/{run.Count}] {ShortPath(result.Item.ChildPath)} ({result.State})")
                     .ConfigureAwait(false);
             }
-            catch (Exception exception) when (AssemblyProjectExporter.IsRecoverableFailure(exception))
+            catch (Exception exception) when (FailurePolicy.IsRecoverable(exception))
             {
                 results[index] = result with { State = "failed", Error = exception.Message };
                 await run.Reporter.WriteErrorAsync($"FAILURE [{index + 1}/{run.Count}] {ShortPath(result.Item.SourcePath)}: {ShortMessage(exception.Message)}")
@@ -186,7 +187,7 @@ internal static class ExportRunner
     {
         string? cleanupFailure = null;
         try { run.Staging.DeleteTemporaryRoot(); }
-        catch (Exception exception) when (AssemblyProjectExporter.IsRecoverableFailure(exception))
+        catch (Exception exception) when (FailurePolicy.IsRecoverable(exception))
         {
             cleanupFailure = exception.Message;
             await run.Reporter.WriteErrorAsync($"TEMP CLEANUP FAILURE: {ShortMessage(exception.Message)}").ConfigureAwait(false);
@@ -228,7 +229,7 @@ internal static class ExportRunner
             staging.DeleteStaging(stage);
             return null;
         }
-        catch (Exception exception) when (AssemblyProjectExporter.IsRecoverableFailure(exception))
+        catch (Exception exception) when (FailurePolicy.IsRecoverable(exception))
         {
             // Continue only while the root, temporary marker, and remaining stage tree still validate.
             staging.ValidateStagingPath(stage);
@@ -336,7 +337,7 @@ internal static class ExportRunner
     }
 
     private sealed record WorkResult(PlannedAssembly Item, string? StagePath, string State,
-        string? Error, IReadOnlyList<ExportReferenceDiagnostic> Diagnostics,
+        string? Error, IReadOnlyList<AssemblyDiagnostic> Diagnostics,
         IReadOnlyList<DumpClassEntry>? Classes = null);
 
     private sealed record ExportOutcome(WorkResult?[] Results, bool Interrupted, string? RunFailure);

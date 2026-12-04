@@ -118,9 +118,9 @@ public sealed class AssemblyGacReferenceTests
     [Fact]
     public void ExactGacIdentity_RejectsFrameworkVersionTolerance()
     {
-        var reference = new AssemblyReferenceDto("System.Probe", "1.0.0.0", "neutral", false, PublicKeyToken: "0011");
+        var reference = new AssemblyReferenceEdge("System.Probe", "1.0.0.0", "neutral", false, PublicKeyToken: "0011");
         Assert.False(AssemblyGacCandidateSource.ExactIdentityMatches(reference,
-            new AssemblyIdentityDto("System.Probe", "2.0.0.0", "neutral", "0011")));
+            new AssemblyIdentity("System.Probe", "2.0.0.0", "neutral", "0011")));
     }
 
     private static AssemblyReferenceResolver Resolver(string root, string[]? runtime = null) =>

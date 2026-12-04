@@ -1,6 +1,7 @@
 using System.Text;
 using AiNetDecompiler.Diagnostics;
 using AiNetDecompiler.References;
+using ICSharpCode.Decompiler;
 using ICSharpCode.Decompiler.Metadata;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -16,7 +17,8 @@ internal sealed record DecompilationResult(
 /// <summary>Turns recoverable decompiler failures and timeouts into diagnostics; caller cancellation and fatal errors propagate.</summary>
 internal sealed class AssemblyDecompiler
 {
-    internal const string CurrentDecompilerVersion = "10.0.1.8346";
+    internal static readonly string CurrentDecompilerVersion = typeof(DecompilerSettings).Assembly.GetName().Version?.ToString()
+        ?? throw new InvalidOperationException("ICSharpCode.Decompiler has no assembly version.");
     internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(180);
 
     private readonly IProjectDecompiler projectDecompiler;
@@ -29,7 +31,7 @@ internal sealed class AssemblyDecompiler
     }
 
     internal DecompilationResult Decompile(string assemblyPath, string stagingDirectory,
-        AssemblyReferenceResolution references, CancellationToken cancellationToken)
+        IReadOnlyList<AssemblyReferenceEdge> references, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var diagnostics = new List<AssemblyDiagnostic>();
@@ -49,18 +51,16 @@ internal sealed class AssemblyDecompiler
         {
             diagnostics.Add(new AssemblyDiagnostic(
                 DiagnosticCodes.DecompilationTimedOut,
-                "Full decompilation was aborted due to the configured timeout.",
-                AssemblyDiagnosticSeverity.Error));
+                "Full decompilation was aborted due to the configured timeout.", IsError: true));
             return new DecompilationResult([], diagnostics.ToList(), false);
         }
-        catch (Exception ex) when (AssemblyProjectExporter.IsRecoverableFailure(ex))
+        catch (Exception ex) when (FailurePolicy.IsRecoverable(ex))
         {
             diagnostics.Add(new AssemblyDiagnostic(
                 DiagnosticCodes.DecompilationFailed,
                 ex is BadImageFormatException or MetadataFileNotSupportedException
                     ? $"{AssemblyReferenceResolver.NativeMetadataFailureMessage} Note: a managed .NET .dll or .exe with IL is required."
-                    : $"Full decompilation failed: {ex.Message}",
-                AssemblyDiagnosticSeverity.Error));
+                    : $"Full decompilation failed: {ex.Message}", IsError: true));
             return ReadProjectOutput(stagingDirectory, diagnostics, CancellationToken.None, false);
         }
     }
@@ -80,8 +80,7 @@ internal sealed class AssemblyDecompiler
         {
             diagnostics.Add(new AssemblyDiagnostic(
                 DiagnosticCodes.DecompilationProjectMissing,
-                "Full decompilation produced no .csproj file.",
-                AssemblyDiagnosticSeverity.Error));
+                "Full decompilation produced no .csproj file.", IsError: true));
             return new DecompilationResult([], diagnostics.ToList(), false);
         }
 
@@ -97,8 +96,7 @@ internal sealed class AssemblyDecompiler
                 {
                     diagnostics.Add(new AssemblyDiagnostic(
                         DiagnosticCodes.DecompiledFileEmptyOrInvalid,
-                        $"The decompiled file '{relativePath}' is empty.",
-                        AssemblyDiagnosticSeverity.Warning));
+                        $"The decompiled file '{relativePath}' is empty."));
                 }
                 else
                 {
@@ -111,8 +109,7 @@ internal sealed class AssemblyDecompiler
                     {
                         diagnostics.Add(new AssemblyDiagnostic(
                             DiagnosticCodes.DecompiledFileEmptyOrInvalid,
-                            $"The decompiled file '{relativePath}' contains syntax errors: {string.Join("; ", syntaxErrors.Select(diagnostic => diagnostic.Id + " " + diagnostic.GetMessage()))}.",
-                            AssemblyDiagnosticSeverity.Warning));
+                            $"The decompiled file '{relativePath}' contains syntax errors: {string.Join("; ", syntaxErrors.Select(diagnostic => diagnostic.Id + " " + diagnostic.GetMessage()))}."));
                     }
                 }
 
@@ -122,12 +119,11 @@ internal sealed class AssemblyDecompiler
             {
                 diagnostics.Add(new AssemblyDiagnostic(
                     DiagnosticCodes.DecompiledFileUnreadable,
-                    $"The decompiled file '{relativePath}' could not be read: {ex.Message}",
-                    AssemblyDiagnosticSeverity.Warning));
+                    $"The decompiled file '{relativePath}' could not be read: {ex.Message}"));
             }
         }
 
-        var hasErrors = diagnostics.Any(diagnostic => diagnostic.Severity == AssemblyDiagnosticSeverity.Error);
+        var hasErrors = diagnostics.Any(diagnostic => diagnostic.IsError);
         return new DecompilationResult(sourcePaths, diagnostics.ToList(), initiallyComplete && !hasErrors, projectFilePath);
     }
 }

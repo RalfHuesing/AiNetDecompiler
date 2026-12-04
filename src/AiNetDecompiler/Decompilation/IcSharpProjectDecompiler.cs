@@ -9,13 +9,13 @@ namespace AiNetDecompiler.Decompilation;
 /// <summary>Writes a whole decompiled project for one assembly into an existing staging directory.</summary>
 internal interface IProjectDecompiler
 {
-    void DecompileProject(string assemblyPath, AssemblyReferenceResolution references, string stagingDirectory,
+    void DecompileProject(string assemblyPath, IReadOnlyList<AssemblyReferenceEdge> references, string stagingDirectory,
         CancellationToken cancellationToken);
 }
 
 internal sealed class IcSharpProjectDecompiler : IProjectDecompiler
 {
-    public void DecompileProject(string assemblyPath, AssemblyReferenceResolution references, string stagingDirectory,
+    public void DecompileProject(string assemblyPath, IReadOnlyList<AssemblyReferenceEdge> references, string stagingDirectory,
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(stagingDirectory);
@@ -24,7 +24,7 @@ internal sealed class IcSharpProjectDecompiler : IProjectDecompiler
         // lookups, which read the main module's directory and use neither search directories nor a target framework.
         var moduleResolver = new UniversalAssemblyResolver(assemblyPath, throwOnError: false, targetFramework: null,
             streamOptions: PEStreamOptions.PrefetchEntireImage);
-        using var provenResolver = new ProvenAssemblyDecompilerResolver(moduleResolver, references.References);
+        using var provenResolver = new ProvenAssemblyDecompilerResolver(moduleResolver, references);
         var decompiler = new WholeProjectDecompiler(
             new DecompilerSettings
             {
