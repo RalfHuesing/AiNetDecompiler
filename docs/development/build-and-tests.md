@@ -9,7 +9,7 @@ Windows only, .NET 10 (`global.json`: SDK 10.0.203, `latestFeature`), PowerShell
 | Path | Namespace | Responsibility |
 | --- | --- | --- |
 | `src/AiNetDecompiler/` | `AiNetDecompiler` | `Program` entry point; exe `AiNetDecompiler.exe`. |
-| `src/AiNetDecompiler/CommandLine/` | `.CommandLine` | System.CommandLine parsing, `--help`, `--version`, `--doc`. |
+| `src/AiNetDecompiler/CommandLine/` | `.CommandLine` | System.CommandLine parsing, `--help`, `--version`, `--doc`; `ExportCommand` (preflight, dry-run report, exit code mapping; `Program` only wires Ctrl+C). |
 | `src/AiNetDecompiler/Planning/` | `.Planning` | Arguments, source discovery, filename patterns, automatic filter, plan models, layout planner. |
 | `src/AiNetDecompiler/References/` | `.References` | Assembly identity/fingerprints, reference resolver (depth 128, 4096 nodes), GAC and .NET Framework candidate sources. `AssemblyReferenceClosure` and `AssemblyDiagnostic` are the single closure and diagnostic types (JSON: `code`, `message`, `isError`). |
 | `src/AiNetDecompiler/Decompilation/` | `.Decompilation` | `AssemblyDecompiler` (180 s timeout, injectable `IProjectDecompiler`), ICSharpCode.Decompiler project decompiler, proven-reference resolver, project exporter and output validation. The decompiler version in manifests is the ICSharpCode.Decompiler assembly version. A failed export carries the decompiler diagnostics (timeout, missing project, native image) into the run log. |
