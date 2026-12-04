@@ -7,5 +7,5 @@ namespace AiNetDecompiler.Tests.Decompilation;
 internal sealed class StubProjectDecompiler(Action<string, CancellationToken> run) : IProjectDecompiler
 {
     public void DecompileProject(string assemblyPath, IReadOnlyList<AssemblyReferenceEdge> references, string stagingDirectory,
-        CancellationToken cancellationToken) => run(stagingDirectory, cancellationToken);
+        string publishedDirectory, CancellationToken cancellationToken) => run(stagingDirectory, cancellationToken);
 }

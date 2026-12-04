@@ -19,8 +19,8 @@ namespace AiNetDecompiler.Decompilation;
 /// file: a failing file is deleted and reported after the project file is complete, every other file is written.
 /// </summary>
 internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAssemblyResolver assemblyResolver,
-    IProjectFileWriter? projectWriter, AssemblyReferenceClassifier? referenceClassifier)
-    : WholeProjectDecompiler(settings, assemblyResolver, projectWriter, referenceClassifier, debugInfoProvider: null)
+    AssemblyReferenceClassifier? referenceClassifier, string publishedDirectory)
+    : WholeProjectDecompiler(settings, assemblyResolver, projectWriter: null, referenceClassifier, debugInfoProvider: null)
 {
     private readonly ConcurrentBag<DecompilerException> failures = [];
     private CancellationToken cancellationToken;
@@ -39,6 +39,15 @@ internal class FaultIsolatingProjectDecompiler(DecompilerSettings settings, IAss
         }
 
         if (!failures.IsEmpty) throw new AggregateException(OrderedFailures());
+    }
+
+    // The project file writer, which runs right after this hook, computes HintPath values relative to TargetDirectory.
+    // They must be relative to the published child, not to the staging directory the files are written into.
+    protected override IEnumerable<ProjectItemInfo> WriteMiscellaneousFilesInProject(PEFile module)
+    {
+        var items = base.WriteMiscellaneousFilesInProject(module).ToList();
+        TargetDirectory = publishedDirectory;
+        return items;
     }
 
     // The base class would write the code files a second time.

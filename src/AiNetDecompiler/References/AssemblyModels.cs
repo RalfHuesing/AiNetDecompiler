@@ -18,7 +18,13 @@ internal sealed record AssemblyReferenceEdge(
     string PublicKeyToken = "",
     string? ContentHash = null,
     string? SourceAssemblyPath = null,
-    string? ResolutionProvenance = null);
+    string? ResolutionProvenance = null)
+{
+    /// <summary>Resolved from the tool's own runtime directory: path and content depend on this machine and tool version.</summary>
+    internal const string RuntimeProvenance = "runtime";
+
+    internal bool IsRuntime => ResolutionProvenance == RuntimeProvenance;
+}
 
 /// <summary>Serialized into diagnostics.json as code, message and isError.</summary>
 internal sealed record AssemblyDiagnostic(string Code, string Message, bool IsError = false);

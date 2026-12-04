@@ -21,7 +21,7 @@ internal static class ExportRunner
         if (degree < 1) throw new ArgumentOutOfRangeException(nameof(maxDegreeOfParallelism));
 
         export ??= (item, stage, token) => AssemblyProjectExporter.ExportAsync(item.SourcePath, stage,
-            item.Identity, item.ContentHash, item.DecompilationReferences, token);
+            item.Identity, item.ContentHash, item.DecompilationReferences, token, publishedDirectory: item.ChildPath);
 
         var ownership = new DumpOwnership(plan.OutputDirectory);
         var staging = new StagingPublisher(ownership, plan);

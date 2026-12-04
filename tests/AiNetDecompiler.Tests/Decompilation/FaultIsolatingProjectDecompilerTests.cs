@@ -92,7 +92,7 @@ public sealed class FaultIsolatingProjectDecompilerTests
             Directory.CreateDirectory(staging);
             using var module = new PEFile(assembly, PEStreamOptions.PrefetchEntireImage);
             var resolver = new UniversalAssemblyResolver(assembly, throwOnError: false, targetFramework: null);
-            new InjectedFailureDecompiler(resolver, failing ? ["Broken1", "Broken2"] : []).Decompile(module, staging, token);
+            new InjectedFailureDecompiler(resolver, failing ? ["Broken1", "Broken2"] : [], staging).Decompile(module, staging, token);
         })).Decompile(assembly, stage, [], CancellationToken.None);
 
     private static string[] RelativeSources(DecompilationResult result, string stage) =>
@@ -100,8 +100,8 @@ public sealed class FaultIsolatingProjectDecompilerTests
             .Order(StringComparer.Ordinal).ToArray();
 
     /// <summary>Makes the decompilation of the named types fail the way an AST transform defect does.</summary>
-    private sealed class InjectedFailureDecompiler(IAssemblyResolver resolver, string[] failingTypes)
-        : FaultIsolatingProjectDecompiler(new DecompilerSettings(), resolver, projectWriter: null, referenceClassifier: null)
+    private sealed class InjectedFailureDecompiler(IAssemblyResolver resolver, string[] failingTypes, string publishedDirectory)
+        : FaultIsolatingProjectDecompiler(new DecompilerSettings(), resolver, referenceClassifier: null, publishedDirectory)
     {
         protected override CSharpDecompiler CreateDecompiler(ICSharpCode.Decompiler.TypeSystem.DecompilerTypeSystem ts)
         {

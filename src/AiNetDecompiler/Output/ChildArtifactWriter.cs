@@ -61,11 +61,17 @@ internal static class ChildArtifactWriter
             }).ToArray();
 
         const string sourceFilesPath = "source-files.json";
+        // Runtime-provenance files come from the tool's install directory: their path and bytes are not facts about the analyzed product.
+        var filteredEdges = item.FilteredReferences
+            .Select(filtered => filtered.Reference.IsRuntime
+                ? filtered with { Reference = filtered.Reference with { ResolvedPath = null, ContentHash = null } }
+                : filtered)
+            .ToArray();
         var dependenciesPath = directLinks.Length > 0 || item.FilteredReferences.Count > 0 ? "dependencies.json" : null;
         var diagnosticsPath = item.Closure.Diagnostics.Count > 0 || result.Diagnostics.Count > 0 ? "diagnostics.json" : null;
         WriteJson(Path.Combine(stage, sourceFilesPath), result.SourceRelativePaths);
         if (dependenciesPath is not null)
-            WriteJson(Path.Combine(stage, dependenciesPath), new { dependencies = directLinks, filteredEdges = item.FilteredReferences });
+            WriteJson(Path.Combine(stage, dependenciesPath), new { dependencies = directLinks, filteredEdges });
         if (diagnosticsPath is not null)
             WriteJson(Path.Combine(stage, diagnosticsPath), new { referenceClosure = item.Closure.Diagnostics, decompilation = result.Diagnostics });
 

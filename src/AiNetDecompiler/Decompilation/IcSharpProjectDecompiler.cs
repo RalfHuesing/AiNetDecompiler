@@ -9,14 +9,15 @@ namespace AiNetDecompiler.Decompilation;
 /// <summary>Writes a whole decompiled project for one assembly into an existing staging directory.</summary>
 internal interface IProjectDecompiler
 {
+    /// <param name="publishedDirectory">Directory the staged project is moved to; paths inside the project file are relative to it.</param>
     void DecompileProject(string assemblyPath, IReadOnlyList<AssemblyReferenceEdge> references, string stagingDirectory,
-        CancellationToken cancellationToken);
+        string publishedDirectory, CancellationToken cancellationToken);
 }
 
 internal sealed class IcSharpProjectDecompiler : IProjectDecompiler
 {
     public void DecompileProject(string assemblyPath, IReadOnlyList<AssemblyReferenceEdge> references, string stagingDirectory,
-        CancellationToken cancellationToken)
+        string publishedDirectory, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(stagingDirectory);
         using var module = new PEFile(assemblyPath, PEStreamOptions.PrefetchEntireImage);
@@ -32,7 +33,7 @@ internal sealed class IcSharpProjectDecompiler : IProjectDecompiler
                 YieldReturn = true,
                 AsyncAwait = true,
             },
-            provenResolver, projectWriter: null, referenceClassifier: null);
+            provenResolver, new RuntimeReferenceClassifier(references), Path.GetFullPath(publishedDirectory));
         decompiler.Decompile(module, stagingDirectory, cancellationToken);
     }
 }

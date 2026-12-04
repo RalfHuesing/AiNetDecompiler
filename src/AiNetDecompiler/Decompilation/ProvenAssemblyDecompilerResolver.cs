@@ -12,13 +12,16 @@ internal sealed class ProvenAssemblyDecompilerResolver(
 
     public MetadataFile? Resolve(IAssemblyReference reference) => ResolveCore(reference);
 
+    internal static bool IdentityMatches(AssemblyReferenceEdge candidate, IAssemblyReference reference) =>
+        string.Equals(candidate.Name, reference.Name, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(candidate.Version, reference.Version?.ToString(), StringComparison.Ordinal)
+        && string.Equals(candidate.Culture == "neutral" ? "" : candidate.Culture, reference.Culture ?? "", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(candidate.PublicKeyToken, Convert.ToHexString(reference.PublicKeyToken ?? []), StringComparison.OrdinalIgnoreCase);
+
     private MetadataFile? ResolveCore(IAssemblyReference reference)
     {
         var paths = references.Where(candidate => candidate.Resolved && candidate.ResolvedPath is not null
-            && string.Equals(candidate.Name, reference.Name, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(candidate.Version, reference.Version?.ToString(), StringComparison.Ordinal)
-            && string.Equals(candidate.Culture == "neutral" ? "" : candidate.Culture, reference.Culture ?? "", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(candidate.PublicKeyToken, Convert.ToHexString(reference.PublicKeyToken ?? []), StringComparison.OrdinalIgnoreCase))
+            && IdentityMatches(candidate, reference))
             .Select(candidate => candidate.ResolvedPath).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (paths.Count != 1) return null;
         lock (files)

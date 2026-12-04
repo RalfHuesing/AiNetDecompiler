@@ -30,8 +30,9 @@ internal sealed class AssemblyDecompiler
         this.timeout = timeout ?? DefaultTimeout;
     }
 
+    /// <param name="publishedDirectory">Where the stage will be published; the project file's relative paths refer to it. Defaults to the stage.</param>
     internal DecompilationResult Decompile(string assemblyPath, string stagingDirectory,
-        IReadOnlyList<AssemblyReferenceEdge> references, CancellationToken cancellationToken)
+        IReadOnlyList<AssemblyReferenceEdge> references, CancellationToken cancellationToken, string? publishedDirectory = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var diagnostics = new List<AssemblyDiagnostic>();
@@ -40,7 +41,8 @@ internal sealed class AssemblyDecompiler
         try
         {
             deadline.CancelAfter(timeout);
-            projectDecompiler.DecompileProject(assemblyPath, references, stagingDirectory, deadline.Token);
+            projectDecompiler.DecompileProject(assemblyPath, references, stagingDirectory,
+                publishedDirectory ?? stagingDirectory, deadline.Token);
             return ReadProjectOutput(stagingDirectory, diagnostics, deadline.Token, true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

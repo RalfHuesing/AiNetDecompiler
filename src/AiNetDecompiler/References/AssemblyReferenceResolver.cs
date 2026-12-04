@@ -233,7 +233,7 @@ internal sealed class AssemblyReferenceResolver
             }
             if (!TryReadIdentity(candidate, out var identity, diagnostics)) continue;
             if (IdentityMatches(reference, identity)) return new(candidate, "resolved", null,
-                adjacent ? "adjacent" : "runtime");
+                adjacent ? "adjacent" : AssemblyReferenceEdge.RuntimeProvenance);
             mismatches.Add($"{candidate} ({identity.Version}, {identity.Culture})");
         }
 

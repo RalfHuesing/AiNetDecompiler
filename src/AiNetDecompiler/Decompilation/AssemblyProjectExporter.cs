@@ -21,14 +21,14 @@ internal static class AssemblyProjectExporter
     internal static Task<AssemblyProjectExportResult> ExportAsync(string sourcePath, string stagingDirectory,
         AssemblyIdentity expectedIdentity, string expectedContentHash,
         IReadOnlyList<AssemblyReferenceEdge> provenReferences, CancellationToken cancellationToken = default,
-        AssemblyDecompiler? decompiler = null) =>
+        AssemblyDecompiler? decompiler = null, string? publishedDirectory = null) =>
         Task.Run(() => Export(sourcePath, stagingDirectory, expectedIdentity, expectedContentHash, provenReferences,
-            decompiler ?? new AssemblyDecompiler(), cancellationToken), cancellationToken);
+            decompiler ?? new AssemblyDecompiler(), publishedDirectory, cancellationToken), cancellationToken);
 
     private static AssemblyProjectExportResult Export(string sourcePath, string stagingDirectory,
         AssemblyIdentity expectedIdentity, string expectedContentHash,
         IReadOnlyList<AssemblyReferenceEdge> provenReferences, AssemblyDecompiler decompiler,
-        CancellationToken cancellationToken)
+        string? publishedDirectory, CancellationToken cancellationToken)
     {
         var diagnostics = new List<AssemblyDiagnostic>();
         try
@@ -40,7 +40,7 @@ internal static class AssemblyProjectExporter
                 || PathSafety.IsWithin(source, stage))
                 throw new InvalidOperationException("Export requires an empty staging directory separate from its input.");
             var contentHash = ValidateSnapshot(source, expectedIdentity, expectedContentHash, provenReferences);
-            var result = decompiler.Decompile(source, stage, provenReferences, cancellationToken);
+            var result = decompiler.Decompile(source, stage, provenReferences, cancellationToken, publishedDirectory);
             // A failure below must still report why the decompiler produced nothing (timeout, native image, no project).
             diagnostics.AddRange(result.Diagnostics);
             var export = ValidateGeneratedOutput(stage, result, contentHash, cancellationToken);
